@@ -46,9 +46,11 @@ reason is printed. A tool that cannot run has not passed.
 import argparse
 import difflib
 import io
+import json
 import os
 import re
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import thorlaks_read_check as rc
@@ -122,7 +124,7 @@ def verses_with_addr(path, chapter0):
         # a long bracketed NOTE inside the verse (`[continuation of the verse
         # opened on idx 61 ... rule]`) is apparatus, not a reading
         t = re.sub(r"\[[^\]]{40,}\]", "", t)
-        am = re.search(r"line(\d{2})(?:-(?:line)?(\d{2}))?", t)
+        am = re.search(r"line(\d{2,3})(?:-(?:line)?(\d{2,3}))?(?!\d)", t)
         if am:
             addr[v] = "line%s%s" % (am.group(1),
                                     "-line" + am.group(2) if am.group(2) else "")
@@ -265,7 +267,7 @@ def _vote(sa, sb, sc):
     return " ".join(out), (saw.pop() if len(saw) == 1 else "mixed")
 
 
-def sites(a, b, c=None):
+def sites(a, b, c=None, *, psalm3_title=False):
     """Every disputed site, in the brief's order. ONE cut, used everywhere.
 
     With a THIRD read (`c`), every site where C corroborates one of the two
@@ -281,7 +283,12 @@ def sites(a, b, c=None):
     for key in sorted(set(a) & set(b)):
         ch, v = key
         wa, wb = words(a[key]), words(b[key])
-        na, nb = [norm(w) for w in wa], [norm(w) for w in wb]
+        normalize = norm
+        if psalm3_title and key == (3, 1):
+            # R9 compares the displayed title per read, including synum / syñum.
+            def normalize(word):
+                return norm(word.replace("ñ", "\u0002").replace("Ñ", "\u0002")).replace("\u0002", "ñ")
+        na, nb = [normalize(w) for w in wa], [normalize(w) for w in wb]
         wc = words(c[key]) if (c and key in c) else None
         per, at = _c_alignment(wa, wc) if wc is not None else (None, None)
         for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, na, nb).get_opcodes():
@@ -425,9 +432,22 @@ VERDICT_RE = re.compile(
 
 
 def _lines_of(addr):
-    """Every crop line an address covers. `line13-line15` -> [13, 14, 15]."""
+    """Every crop line an address covers. `line13-line15` -> [13, 14, 15].
+
+    ⚠ A DESCENDING address is a column wrap, not a range: Psalms p493 12:8
+    `line52-01` opens on line52 and ends on line01's right half (the settled
+    gutter carrier, dz14-K443). Read as min..max it claimed lines 1-52 for
+    chapter 12, every chapter-11 line went ambiguous, and 11 verdicts refused
+    as unkeyed (dz15). A wrap covers only the lines it names.
+    Known-bad control: `HEXAPLA_NO_WRAPADDR=1` restores min..max;
+    `tools/test_adjudicate_wrap_addr.py` asserts both directions.
+    """
     ns = [int(x) for x in re.findall(r"line(\d{1,3})", addr or "")]
-    return list(range(min(ns), max(ns) + 1)) if ns else []
+    if not ns:
+        return []
+    if ns != sorted(ns) and os.environ.get("HEXAPLA_NO_WRAPADDR") != "1":
+        return sorted(set(ns))
+    return list(range(min(ns), max(ns) + 1))
 
 
 def line_chapters(*addr_maps):
@@ -563,6 +583,29 @@ def lenient_pass(missing, got, used):
     return matched, still
 
 
+_WRAPPED_WORD = re.compile(r"\(((?:[^\W\d_]|[\u0300-\u036f]|\[\?\]|\[HN\])+)\)")
+# dz22 (v2p351 11:54): a BARE initial `NEITHER - [ornate initial: S]` is a reading too
+# (merged books carry named initials); `+` -> `*` only reaches verdicts that used to HOLD.
+_TAG_READING = re.compile(r"(?:\[ornate initial: [^\]]+\]\s*)?(?:\[(?:HN|\?)\]\s*)*", re.I)
+
+
+def literal_neither(own, site):
+    """Recover reading tokens when the legacy note test would discard them."""
+    reading = re.split(r"\s+[-—–]\s+|;\s+", own, 1)[0].strip('"“” ')
+    word = _WRAPPED_WORD.fullmatch(reading)
+    if word:
+        alternatives = [_WRAPPED_WORD.fullmatch(site[side]) for side in ("a", "b")]
+        # Both reads place a word inside print parentheses. Require the
+        # verdict to share a stem with a reading before keeping its parentheses.
+        stem = norm(lenient(word[1]))[:-1]
+        if len(stem) >= 3 and all(alternatives) and any(
+                norm(lenient(match[1])).startswith(stem) for match in alternatives):
+            return reading
+    if _TAG_READING.fullmatch(reading):
+        return reading
+    return ""
+
+
 def choose(site, v):
     """The wording this site contributes, or None with a reason."""
     t = v["verdict"]
@@ -578,7 +621,20 @@ def choose(site, v):
         # double-n ...`. Only the READING is text; ten idx-61 verses carried
         # the reasons into the merge candidate on 09-17. Parentheticals go,
         # then everything after a spaced dash or semicolon.
-        own = re.sub(r"\s*\([^)]*\)", "", own)
+        # Proverbs p590, 31:18: the ruled gloss expansion is literal text.
+        # The exact alternatives and token distinguish it from a bare note.
+        literal = re.match(r"^\(\[\?\]oottuñe\)(?=$|\s)", own)
+        if literal and {site["a"], site["b"]} == {"(Moottuñ)", "(Noottuñ)"}:
+            own = literal.group(0)
+        else:
+            # Peel balanced annotation groups, including nested groups.
+            note = original_note = own.strip(u"\"“” ")
+            annotation_only = False
+            if re.split(r"\s+[-—–]\s+|;\s+", note, 1)[0] != "[?]":
+                while (rest := re.sub(r"\([^()\[\]]*\)|\[[^()\[\]]*\]", "", note).strip()) != note:
+                    note = rest
+                annotation_only = not note or (note != original_note and re.match(r"^[-—–;]\s+", note))
+            own = literal_neither(own, site) if annotation_only else re.sub(r"\s*\([^)]*\)", "", own)
         own = re.split(r"\s+[-—–]\s+|;\s+", own, 1)[0].strip()
         own = own.strip(u"\"“” ").strip()   # ⚠ not `'` - `all'` IS the reading
         own = re.sub(r"\(?long-s\)?", "", own, flags=re.I).strip()
@@ -604,6 +660,87 @@ def choose(site, v):
     return None, "unrecognised verdict %r" % t[:40]
 
 
+KJV_ASSET = r"C:/Projects/Hexapla/app/src/main/assets/bibles/en_kjv.json"
+
+# Explicit lexical correspondences for the two witnessed Thorlaks passages.
+# A repeated English word elsewhere in the verse cannot clear a different hit.
+_REPEAT_WITNESSES = {
+    ("ezekiel", "v2p153", (34, 17)): ("Saudar z Saudar z", "cattle and cattle", 12),
+    ("daniel", "v2p196", (10, 19)):
+        ("vert ughraustꝛ vert ughraustꝛ", "be strong yea be strong", 14),
+}
+
+
+def witnessed_repeat(g, key, snippet, merged, a, b, addr_a, addr_b, screen):
+    evidence = _REPEAT_WITNESSES.get((g.book.lower(), g.page, key))
+    if not evidence or snippet != evidence[0]:
+        return False
+    if any(screen.dup_bigrams(text).count(snippet) != 1 for text in (merged, a, b)):
+        return False
+
+    from thorlaks_crop_read_stitch import load_chunks, numeral_table, ruled_stitch_inputs, stitch
+
+    # Reproduce each stitched verse from its independent staged text before
+    # using its crop coordinates. These two passages have no coordinate remap.
+    folder = Path(g.verdicts).parent
+    candidates = []
+    for side, original, addr, tag in (
+        ("A", a, addr_a, "CROP_READ"), ("B", b, addr_b, "CROP_READB")
+    ):
+        paths = sorted((folder / f"read{side}").glob(f"gen_{g.page}_{tag}_CHUNK*.md"))
+        if not paths or not addr:
+            return False
+        _, lines, appendix = load_chunks("gen", g.page, side, paths=paths)
+        table, _ = numeral_table(appendix["NUMERALS"])
+        table, options, _ = ruled_stitch_inputs(g.book.lower(), g.page, lines, table)
+        stitched, _, _ = stitch(lines, g.chapter, evidence[2], table, **options)
+        match = [row for row in stitched if tuple(row[:2]) == key]
+        if len(match) != 1:
+            return False
+        _, _, tokens, first, last, *_ = match[0]
+        if screen.words(" ".join(tokens)) != screen.words(original):
+            return False
+        stitched_addr = f"line{first:02d}" + (f"-line{last:02d}" if first != last else "")
+        if addr != stitched_addr:
+            return False
+        crop_tokens = [(word, n) for n in range(first, last + 1)
+                       for word in screen.words(lines.get(n, ""))]
+        expected = snippet.split()
+        spans = (crop_tokens[i:i + 4] for i in range(len(crop_tokens) - 3))
+        locations = [tuple(n for _, n in span) for span in spans
+                     if [word for word, _ in span] == expected]
+        if len(locations) != 1:
+            return False
+        candidates.append(locations[0])
+    if candidates[0] != candidates[1]:
+        return False
+
+    with io.open(KJV_ASSET, encoding="utf-8") as stream:
+        book = next(entry for entry in json.load(stream) if entry["name"].lower() == g.book.lower())
+    chapter, verse = key
+    witness = re.sub(r"\{[^{}]*:[^{}]*\}", "", book["chapters"][chapter - 1][verse - 1])
+    english = " ".join(re.findall(r"[a-z]+", witness.lower()))
+    return (" " + evidence[1] + " ") in (" " + english + " ")
+
+
+def chapter_heading(book, chapter):
+    """Resolve a slug/name through the KJV asset; never guess an unknown book.
+
+    HEXAPLA_NO_KJVHEAD=1 restores the original verbatim heading for controls.
+    """
+    if os.environ.get("HEXAPLA_NO_KJVHEAD") == "1":
+        return u"## %s %d\n" % (book, chapter)
+    with io.open(KJV_ASSET, encoding="utf-8") as stream:
+        names = [entry["name"] for entry in json.load(stream)]
+    by_slug = {name.lower().replace(" ", ""): name for name in names}
+    if len(by_slug) != len(names):
+        raise ValueError("KJV book names have colliding slugs")
+    slug = book.lower().replace(" ", "")
+    if slug not in by_slug:
+        raise ValueError("Unknown KJV book slug/name: %r" % book)
+    return u"## %s %d\n" % (by_slug[slug], chapter)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--a", required=True, help="read 1 (the base wording)")
@@ -619,6 +756,18 @@ def main():
     ap.add_argument("--apply", action="store_true")
     g = ap.parse_args()
 
+    if g.book.lower() == "psalms":
+        from thorlaks_psalms import L2_QUARANTINE, forced_sites
+        reads = [io.open(p, encoding="utf-8").read() for p in (g.a, g.b)]
+        if any(f"- {L2_QUARANTINE}" in text.splitlines() for text in reads):
+            print("[X] " + L2_QUARANTINE)
+            sys.exit(1)
+        structural = forced_sites(*reads)
+        pending = any(re.search(r"(?m)^- line\d+ (?:PENDING_MAIN|CONTAINMENT_HOLD)\b", text)
+                      for text in reads)
+        if structural or pending:
+            print("[X] Structural evidence needs main's ruling: " + ", ".join(structural))
+            sys.exit(1)
     a, _ = verses_with_addr(g.a, g.chapter)
     b, addr = verses_with_addr(g.b, g.chapter)
     c = None
@@ -653,7 +802,7 @@ def main():
               "verse) from each verdict's lineNN)"
               % ", ".join(str(v) for v in dupes))
 
-    all_sites = sites(a, b, c)
+    all_sites = sites(a, b, c, psalm3_title=g.book.lower() == "psalms" and g.page == "p489")
     need = [s for s in all_sites if adjudicable(s)]
     settled = [s for s in all_sites if s.get("majority") is not None]
     got, bad, unkeyed = parse_verdicts(g.verdicts, resolve)
@@ -897,10 +1046,21 @@ def main():
     # writes them over the real chapter 9.
     body = list(head)
     for ch in chapters:
-        body.append(u"## %s %d\n" % (g.book, ch))
+        body.append(chapter_heading(g.book, ch))
         for key in sorted(k for k in out_v if k[0] == ch):
             body.append(u"%d %s" % (key[1], out_v[key]))
         body.append(u"")
+    if g.book.lower() == "psalms":
+        from pathlib import Path
+        from thorlaks_psalms import corpus, opening_records, title_records
+        data = Path(os.environ.get("HEXAPLA_STITCH_DATA", r"C:\Projects\Hexapla-releases"))
+        raw, pages = corpus(data)
+        account, contents = opening_records(raw, pages)
+        rows = [r for r in title_records(account, contents, pages)
+                if any(a.startswith(g.page + "/") for a in r[1].split(","))]
+        body.extend(["**Printed titles**", ""])
+        body.extend("- Psalms %s | %s | %s | carries 2: %s | %s" % row for row in rows)
+        body.append("")
     text = u"\n".join(body) + u"\n"
 
     print("")
@@ -923,14 +1083,16 @@ def main():
     # This gate fires on the DRY RUN too -- the candidate is the place to stop it.
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     try:
-        from thorlaks_dup_screen import dup_bigrams as _dup, enabled as _dup_on
+        import thorlaks_dup_screen as duplicate_screen
     except ImportError:
-        _dup = _dup_on = None
-    if _dup is not None and _dup_on():
+        duplicate_screen = None
+    if duplicate_screen is not None and duplicate_screen.enabled():
         dups = []
         for key in sorted(out_v):
-            for snip in _dup(out_v[key]):
-                dups.append((key[0], key[1], snip))
+            for snip in duplicate_screen.dup_bigrams(out_v[key]):
+                if not witnessed_repeat(g, key, snip, out_v[key], a[key], b[key],
+                                          addr_a.get(key), addr.get(key), duplicate_screen):
+                    dups.append((key[0], key[1], snip))
         if dups:
             print("")
             print("[X] DUPLICATED TEXT in the merge candidate - refusing to write:")

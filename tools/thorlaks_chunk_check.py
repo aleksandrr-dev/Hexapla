@@ -38,6 +38,9 @@ WHAT IT CHECKS
   3. NUMERAL RUN   - the NUMERALS table's printed numerals ascend by exactly 1.
                      A gap, a repeat or a reversal is HARD. --first-numeral
                      anchors the chunk's opening numeral when it is known.
+                     A single declared printed substitution bracketed by its
+                     expected neighbors within 4 crop lines is a NOTE; the
+                     literal LINES/NUMERALS remain untouched.
                      ⚠ A numeral that disagrees with the KJV is a FINDING and
                      is reported as printed - this checks the RUN, not the text.
   4. NUMERAL SYNC  - every NUMERALS row's numeral appears as a standalone token
@@ -241,7 +244,233 @@ def declared_range(text):
     return want, label, pairs
 
 
-def check(path, kit_dir=None, first_numeral=None, quiet=False):
+
+# t50 2026-11-25: the bracket (expected-1 .. expected+1) spans TWO verses, so 4 crop lines refused
+# p452 read B's 11@line26 -> printed 22@line28 -> 13@line31 (5 lines: a 2-line and a 3-line verse).
+# 5 keeps it local (2.5 lines a verse); a 6-line bracket still refuses. Known-bad control:
+# HEXAPLA_SUBWIN4=1 restores the old 4-line window (p452 read B chunk3 must then go rc 1).
+MID_SUB_WINDOW = 4 if os.environ.get("HEXAPLA_SUBWIN4") == "1" else 5
+
+
+def declared_substitutions(nrows, lrows, notes, range_of, max_lines=None):
+    """Transition indexes exempted by one explicit, locally bracketed substitution.
+
+    Bracketed means consecutive table entries expected-1, printed, expected+1,
+    within one declared crop range. Require exactly one numeral at the changed
+    crop and the same bare printed numeral in LINES. No text is corrected.
+    """
+    if max_lines is None:
+        max_lines = MID_SUB_WINDOW
+    exempt, findings = set(), []
+    declarations = []
+    pattern = re.compile(r"^\s*-?\s*line(\d{1,3}):?\s+(?:the )?numeral "
+                         r"(?:printed as|is printed) (\d{1,3}) where "
+                         r"(?:a run would give )?(\d{1,3})"
+                         r"(?: expected; reported as printed\.|\. I reported it as printed\.)", re.I)
+    for note in notes.splitlines():
+        match = pattern.search(note)
+        if match:
+            declarations.append(tuple(map(int, match.groups())))
+    by_line = dict(lrows)
+    for i in range(1, len(nrows)-1):
+        lo, prev, _ = nrows[i-1]
+        at, printed, _ = nrows[i]
+        hi, after, _ = nrows[i+1]
+        expected = prev+1
+        if declarations.count((at, printed, expected)) != 1 or printed == expected:
+            continue
+        if after != expected+1 or not (lo <= at < hi and hi-lo <= max_lines):
+            continue
+        if len({range_of.get(n) for n in (lo, at, hi)}) != 1:
+            continue
+        if sum(n == at for n, _, _ in nrows) != 1:
+            continue
+        bare = re.sub(r"\[[^\]]*\]", "", by_line.get(at, ""))
+        if [int(m.group(1)) for m in INLINE_NUM_RE.finditer(bare)] != [printed]:
+            continue
+        if i in exempt or i+1 in exempt:
+            continue
+        exempt.update((i, i+1))
+        findings.append("NOTE: DECLARED SUBSTITUTION line%02d printed %d for expected %d; "
+                        "bracketed by %d and %d, return within %d crop lines. "
+                        "Reported as printed, never corrected."
+                        % (at, printed, expected, prev, after, max_lines))
+    return exempt, findings
+
+
+def opening_substitution(nrows, lrows, notes, range_of=None, max_lines=4):
+    """-> expected value, when the chunk's FIRST numeral row is one declared printed substitution.
+
+    t49 2026-11-25 (p452 read A chunk3 opens on the printed `22` for 2:12): declared_substitutions()
+    brackets with the entry BEFORE, which an opening row never has inside its chunk. Here the after
+    side is checked in the chunk (next entry == expected + 1 within max_lines, same declared range,
+    exactly one numeral at the crop, the same bare printed numeral in LINES) and the before side is
+    left to the SEAM check, which then compares the previous chunk's tail against `expected`.
+    None = not declared / not bracketed. Known-bad control: HEXAPLA_NO_OPENSUB=1.
+    """
+    if os.environ.get("HEXAPLA_NO_OPENSUB") == "1" or len(nrows) < 2:
+        return None
+    pattern = re.compile(r"^\s*-?\s*line(\d{1,3}):?\s+(?:the )?numeral "
+                         r"(?:printed as|is printed) (\d{1,3}) where "
+                         r"(?:a run would give )?(\d{1,3})"
+                         r"(?: expected; reported as printed\.|\. I reported it as printed\.)", re.I)
+    declarations = [tuple(map(int, m.groups())) for m in
+                    (pattern.search(n) for n in notes.splitlines()) if m]
+    at, printed, _ = nrows[0]
+    hi, after, _ = nrows[1]
+    expected = after - 1
+    if printed == expected or declarations.count((at, printed, expected)) != 1:
+        return None
+    if not (at < hi and hi - at <= max_lines):
+        return None
+    if range_of is not None and range_of.get(at) != range_of.get(hi):
+        return None
+    if sum(n == at for n, _, _ in nrows) != 1:
+        return None
+    bare = re.sub(r"\[[^\]]*\]", "", dict(lrows).get(at, ""))
+    if [int(m.group(1)) for m in INLINE_NUM_RE.finditer(bare)] != [printed]:
+        return None
+    return expected
+
+
+from thorlaks_ruled_stream import ruling
+
+
+def psalms_run_evidence(data, page, kit, files):
+    """Numeral-gate evidence only. This assigns no text or verse addresses."""
+    import thorlaks_psalms as ps
+
+    geometry, reads = ps.load_page(data, page, files=files, kit=kit)
+    tables, notes = {}, {}
+    for side, paths in files.items():
+        table = {}
+        notes[side] = []
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            notes[side].extend(section(text, "NOTES").splitlines())
+            for n, value, _ in numerals(section(text, "NUMERALS")):
+                table.setdefault(n, []).append(value)
+        tables[side] = table
+
+    def key(n, column):
+        return "LR".index(column), geometry[n]["rect_pt"][1], n
+
+    placed = {}
+    disagreements = {}
+    for n, row in geometry.items():
+        if n == 0 or row["col"] != "full" or ps.cut_coordinate(geometry, n) is None:
+            continue
+        texts = [reads[s]["lines"][n] for s in "AB"]
+        if any(CHAP_HINT_RE.search(t) for t in texts):
+            continue  # heading-bearing material remains with the existing rulings
+        values = [tables[s].get(n, []) for s in "AB"]
+        if not any(values):
+            continue
+        routes = []
+        for i, side in enumerate("AB"):
+            brackets = {c: ps.adjacent_values(geometry, reads[side], n, c) for c in "LR"}
+            route = {}
+            for value in values[i]:
+                if (values[i].count(value) != 1
+                        or INLINE_NUM_RE.findall(re.sub(r"\[[^\]]*\]", "", texts[i])).count(str(value)) != 1):
+                    continue
+                candidates = [c for c, (before, after) in brackets.items()
+                              if (before is not None or after is not None)
+                              and before in (None, value - 1) and after in (None, value + 1)]
+                if len(candidates) == 1:
+                    route[value] = candidates[0]
+            routes.append(route)
+        if values[0] != values[1]:
+            if routes[0] or routes[1]:
+                disagreements[n] = tuple(values)
+            continue
+        if len(routes[0]) != len(values[0]) or routes[0] != routes[1]:
+            continue
+        placed.update({(n, value): key(n, column) for value, column in routes[0].items()})
+
+    regular = {n: key(n, row["col"]) for n, row in geometry.items() if row["col"] in "LR"}
+    numeral_streams = {}
+    for side in "AB":
+        stream = []
+        for n, values in tables[side].items():
+            for value in values:
+                position = placed.get((n, value), regular.get(n))
+                if position is not None:
+                    stream.append((position, value, n, (n, value) in placed))
+        numeral_streams[side] = sorted(stream, key=lambda event: event[0])
+
+    def explain(lo, previous, hi, value):
+        if value == previous:
+            return None
+        left = placed.get((lo, previous), regular.get(lo))
+        right = placed.get((hi, value), regular.get(hi))
+        if left is None or right is None:
+            return None
+        if not all(previous in tables[s].get(lo, []) and value in tables[s].get(hi, [])
+                   for s in "AB"):
+            return None
+        if left[0] > right[0] and ((lo, previous) in placed or (hi, value) in placed):
+            return "opposite columns corroborated by both reads"
+        if (lo == hi and left[0] < right[0]
+                and all(any(left < position < right and not wide
+                            for position, _, _, wide in numeral_streams[side]) for side in "AB")):
+            return "opposite columns corroborated by both reads"
+        if left >= right or value <= previous + 1:
+            return None
+        missing = list(range(previous + 1, value))
+        for side in "AB":
+            between = [event for event in numeral_streams[side] if left < event[0] < right]
+            if [v for _, v, _, _ in between] != missing or not all(wide for _, _, _, wide in between):
+                return None
+            if any(left <= position <= right and CHAP_HINT_RE.search(reads[side]["lines"][n])
+                   for n, position in regular.items()):
+                return None
+        return "intervening numerals tabled in full-width crops by both reads"
+
+    def unnumbered_body(lo, previous, hi, value):
+        if previous < 1 or value != previous + 2 or value > 4:
+            return False
+        if lo not in regular or hi not in regular or regular[lo][0] != regular[hi][0]:
+            return False
+        if not all(previous in tables[s].get(lo, []) and value in tables[s].get(hi, [])
+                   for s in "AB"):
+            return False
+        if any(previous + 1 in tables[s].get(n, [])
+               or str(previous + 1) in INLINE_NUM_RE.findall(
+                   re.sub(r"\[[^\]]*\]", "", reads[s]["lines"][n]))
+               for s in "AB" for n in range(lo, hi + 1)):
+            return False
+        streams, *rest = ps.page_stream(page, geometry, reads)
+        accounts, _ = ps.opening_records({s: {page: reads[s]} for s in "AB"},
+                                         {page: (geometry, streams, *rest)})
+        for psalm, a in accounts["A"].items():
+            b = accounts["B"].get(psalm)
+            if not b or any(a[k] != b[k] for k in (
+                    "head", "body", "title_ref", "cls", "tnums", "body_numbered", "U", "kb")):
+                continue
+            if (a["cls"], a["body_numbered"], a["U"], a["kb"]) != ("OWN_ROWS", "no", previous + 1, value):
+                continue
+            column = "R" if geometry[lo]["col"] == "R" else ""
+            if f"p{page}/line{lo:02d}{column}" not in a["title_ref"].split(","):
+                continue
+            body = int(re.search(r"/line(\d+)", a["body"])[1])
+            if not lo < body < hi or not any(INIT_TAG_RE.search(reads[s]["lines"][body])
+                                            or body in reads[s]["inits"] for s in "AB"):
+                continue
+            # The account supplies the address. Both readers must also say
+            # that the numeral is absent at the ornament on this same crop.
+            if all(any(re.search(rf"\bline0*{body}\b", note, re.I)
+                       and re.search(rf"\bnumeral\s+{previous + 1}\b", note, re.I)
+                       and re.search(r"\b(?:not (?:seen|printed|visible)|no digit|declared hole)\b", note, re.I)
+                       for note in notes[s]) for s in "AB"):
+                return True
+        return False
+
+    return explain, unnumbered_body, disagreements
+
+
+def check(path, kit_dir=None, first_numeral=None, quiet=False, *, rule=None,
+          stream_rows=None, defer_run=None, psalms_evidence=None):
     """(hard, soft) - lists of finding strings. Prints its own derivation."""
     with io.open(path, encoding="utf-8") as fh:
         text = fh.read()
@@ -333,16 +562,37 @@ def check(path, kit_dir=None, first_numeral=None, quiet=False):
                         "it under ONE lineNN key: %r" % s[:100])
 
     nrows = numerals(nums_body)
+    raw_nrows = nrows
+    if rule:
+        try:
+            effective = rule.run_rows(nrows, dict(lrows)) if stream_rows is None else stream_rows
+        except ValueError as error:
+            hard.append(str(error))
+        else:
+            nrows, ruled_findings = effective
+            soft.extend(ruled_findings)
     seq = [v for _, v, _ in nrows]
     say("NUMERALS        : %d (%s)"
         % (len(seq), ", ".join(str(v) for v in seq) if seq else "none"))
     if blind():
         say("numeral run     : NOT CHECKED (HEXAPLA_NO_CHUNKCHK=1)")
     else:
-        if first_numeral is not None and seq and seq[0] != first_numeral:
+        opening = opening_substitution(nrows, lrows, notes_body, range_of)
+        if first_numeral is not None and seq and seq[0] != first_numeral \
+                and opening != first_numeral:
             hard.append("NUMERAL RUN: chunk opens at %d, expected %d - the "
                         "previous chunk's last numeral + 1" % (seq[0], first_numeral))
+        exempt, substitution_notes = declared_substitutions(nrows, lrows, notes_body, range_of)
+        soft.extend(substitution_notes)
+        if opening is not None and 1 not in exempt:
+            exempt.add(1)
+            soft.append("NOTE: DECLARED SUBSTITUTION AT THE CHUNK OPENING line%02d printed %d "
+                        "for expected %d; bracketed after by %d within %d crop lines, the "
+                        "SEAM check owns the before side. Reported as printed, never corrected."
+                        % (nrows[0][0], seq[0], opening, seq[1], 4))
         for i in range(1, len(seq)):
+            if i in exempt:
+                continue
             if seq[i] == seq[i - 1] + 1:
                 continue
             # ★ ACROSS THE DECLARED GAP this chunk has NO STANDING. A wrap
@@ -366,12 +616,25 @@ def check(path, kit_dir=None, first_numeral=None, quiet=False):
             # runs Luke 9:40-62 then 10:1-16, so its table reads ... 62, 2 ...
             # ⚠ Reported, never suppressed - a stitch that MISSED a chapter
             #   break is wrong, so the reader must have said which it is.
-            if seq[i] <= 3 and seq[i - 1] >= 10:
+            # ★ A SHORT chapter (the previous one ended below 10) is still a
+            # chapter break when a LINES row between the two numerals carries a
+            # `[chapter heading` tag ANYWHERE in the row - Joshua idx 223 line42
+            # «Almwganum. [chapter heading: XXI]» runs 9 -> 2 mid-line, which
+            # neither `prev >= 10` nor HEADING_RE (anchored at line start) saw.
+            lo, hi = nrows[i - 1][0], nrows[i][0]
+            heading_between = any(
+                lo <= n <= hi and re.search(r"\[[^\]]*\bchapter heading\b",
+                                            t, re.I)
+                for n, t in lrows)
+            if seq[i] <= 3 and (seq[i - 1] >= 10 or heading_between):
                 soft.append("CHAPTER BREAK: the run drops %d -> %d at line%02d. "
                             "Not a defect IF a `Cap. N` heading is on this page "
                             "- and the NOTES must say so, because a stitch that "
                             "missed a chapter break is WRONG."
                             % (seq[i - 1], seq[i], nrows[i][0]))
+                continue
+            if defer_run and (reason := defer_run(lo, seq[i - 1], hi, seq[i])):
+                soft.append(f"L2 DEFERRED RUN: {seq[i - 1]}@line{lo:02d} -> {seq[i]}@line{hi:02d}; {reason}")
                 continue
             kind = ("gap" if seq[i] > seq[i - 1] + 1 else
                     "repeat" if seq[i] == seq[i - 1] else "reversal")
@@ -402,6 +665,9 @@ def check(path, kit_dir=None, first_numeral=None, quiet=False):
                             "the NOTES declare it. Reported as printed, never "
                             "corrected." % (seq[i], seq[i - 1], nrows[i][0], kind))
                 continue
+            if psalms_evidence and (reason := psalms_evidence[0](lo, seq[i - 1], hi, seq[i])):
+                soft.append(f"PSALMS CROP ORDER: {seq[i - 1]}@line{lo:02d} -> {seq[i]}@line{hi:02d}; {reason}")
+                continue
             hard.append("NUMERAL RUN: %d follows %d (line%02d) - a %s; %s "
                         "missing. Either the crop was misread (re-read it) or "
                         "the print really omits it - and then SAY SO in NOTES, "
@@ -410,7 +676,12 @@ def check(path, kit_dir=None, first_numeral=None, quiet=False):
                            ", ".join(gone) if gone else "a numeral"))
         if nrows and [n for n, _, _ in nrows] != sorted(n for n, _, _ in nrows):
             hard.append("NUMERAL RUN: the table's lineNN column is not ascending")
+        if psalms_evidence:
+            for n, (a, b) in sorted(psalms_evidence[2].items()):
+                if n in range_of:
+                    hard.append(f"NUMERAL RUN: full-width line{n:02d} tables disagree: A {a}, B {b}")
 
+    nrows = raw_nrows
     # ---- 4. NUMERAL SYNC ---------------------------------------------------
     by_line = {}
     for n, t in lrows:
@@ -603,6 +874,20 @@ def selftest():
     print("thorlaks_chunk_check selftest")
     ok &= run("clean chunk passes", CLEAN, CLEAN_N, False)
 
+    # ★ A SHORT chapter ending below 10, its heading MID-LINE (Joshua idx 223
+    # line42 «Almwganum. [chapter heading: XXI]»): 9 -> 2 is a chapter break.
+    # Control: the same chunk with the heading tag removed stays HARD.
+    SHORT = [u"line00 | [running head, not body text] Josua\n",
+             u"line01 | 9 Fyrer þui huad þier\n",
+             u"line02 | Almwganum. [chapter heading: XXI] AEn eg\n",
+             u"line03 | 2 vil syna ydur\n"]
+    SHORT_N = [u"line01 | 9 | Fyrer\n", u"line03 | 2 | vil\n"]
+    ok &= run("short chapter, mid-line heading = chapter break",
+              SHORT, SHORT_N, False)
+    ok &= run("...same chunk WITHOUT the heading is HARD",
+              [SHORT[0], SHORT[1], u"line02 | Almwganum. AEn eg\n", SHORT[3]],
+              SHORT_N, True)
+
     # ★ A WRAP chunk declares TWO ranges - the head of the page and its foot.
     # Until 2026-09-20 the header regex did not match, so `chunk_check` refused
     # and the chunk passed no check at all. Three ways, because "it stopped
@@ -754,6 +1039,29 @@ def selftest():
     print("  %-46s %s %s" % ("...yet each chunk ALONE passes", alone,
                              "ok" if good else "FAIL"))
     ok &= good
+    # ★ A SHORT chapter across the seam (Joshua idx 223 read A: 20:9 ends
+    # chunk3, a mid-line `[chapter heading: XXI]`, then 21:2): a chapter break.
+    # Control: the same seam with the heading tag removed stays HARD.
+    for tag, want, label in ((u"[chapter heading: XXI] ", False,
+                              "short chapter + heading across the seam passes"),
+                             (u"", True, "...WITHOUT the heading it is HARD")):
+        c1 = (u"# Luke idx 98 - CROP READ chunk 1 (line00-line01)\n\n## LINES\n"
+              u"line00 | [running head, not body text] S.Lucae\n"
+              u"line01 | 9 Ve þr sem\n\n## NUMERALS\nline01 | 9 | Ve\n"
+              u"\n## HN\n\n## INITIALS\n\n## NOTES\n- none\n")
+        c2 = (u"# Luke idx 98 - CROP READ chunk 2 (line02-line03)\n\n## LINES\n"
+              u"line02 | Almwganum. %sBeitande þr\nline03 | 2 Fyrer þui\n\n"
+              u"## NUMERALS\nline03 | 2 | Fyrer\n"
+              u"\n## HN\n\n## INITIALS\n\n## NOTES\n- none\n" % tag)
+        for i, body in ((1, c1), (2, c2)):
+            with io.open(os.path.join(seamdir, "luke_p98_CROP_READ_CHUNK%d.md" % i),
+                         "w", encoding="utf-8") as fh:
+                fh.write(body)
+        h, _ = check_read(os.path.dirname(seamdir), "Luke", "p98", "A")
+        good = bool(h) == want
+        print("  %-46s hard=%-5s want=%-5s %s"
+              % (label, bool(h), want, "ok" if good else "FAIL"))
+        ok &= good
     # ★★ THE SAME GAP, THE OPPOSITE CAUSE. Luke idx 65 read B: the numeral run
     # goes 52 -> 54, but the crop between them CARRIES THE WHOLE OF VERSE 53.
     # Nothing was dropped; a row was missing from the NUMERALS table. The gate
@@ -787,6 +1095,41 @@ def selftest():
     print("  %-46s %s" % ("  ...HEXAPLA_NO_SEAMCAUSE=1 calls it a drop",
                           "ok" if good else "FAIL"))
     ok &= good
+    # ★ dz20 (Sirach v2p311 read B): the SAME p99 gap over text, but the print
+    # really omits the numerals and the NOTES say so on one line -> SOFT.
+    # Controls: naming only one of two numerals stays HARD; the phrase on a
+    # different line from the numeral stays HARD; HEXAPLA_NO_SEAMDECL=1 HARD.
+    def seam_hole(notes_c2):
+        c1 = (u"# Luke idx 99 - CROP READ chunk 1 (line00-line01)\n\n## LINES\n"
+              u"line00 | [running head, not body text] S.Lucae\n"
+              u"line01 | 20 Ve þr sem\n\n## NUMERALS\nline01 | 20 | Ve\n"
+              u"\n## HN\n\n## INITIALS\n\n## NOTES\n- none\n")
+        c2 = (u"# Luke idx 99 - CROP READ chunk 2 (line02-line03)\n\n## LINES\n"
+              u"line02 | Vor hn Offrar af rngu godz\n"
+              u"line03 | 23 Beitande þr\n\n## NUMERALS\nline03 | 23 | Beitande\n"
+              u"\n## HN\n\n## INITIALS\n\n## NOTES\n%s" % notes_c2)
+        for i, body in ((1, c1), (2, c2)):
+            with io.open(os.path.join(seamdir, "luke_p99_CROP_READ_CHUNK%d.md" % i),
+                         "w", encoding="utf-8") as fh:
+                fh.write(body)
+        return check_read(os.path.dirname(seamdir), "Luke", "p99", "A")[0]
+    DECL = u"- Numerals 21 and 22 are NOT printed (native look).\n"
+    for notes_c2, env, want, label in (
+            (DECL, False, False, "a DECLARED printed hole on a seam is SOFT"),
+            (u"- Numeral 21 is NOT printed.\n", False, True,
+             "  ...naming only 21 of 21,22 stays HARD"),
+            (u"- 21 and 22 here.\n- something is not printed.\n", False, True,
+             "  ...numeral and phrase on different lines HARD"),
+            (DECL, True, True, "  ...HEXAPLA_NO_SEAMDECL=1 makes it HARD")):
+        if env:
+            os.environ["HEXAPLA_NO_SEAMDECL"] = "1"
+        h = seam_hole(notes_c2)
+        if env:
+            del os.environ["HEXAPLA_NO_SEAMDECL"]
+        good = bool(h) == want
+        print("  %-46s hard=%-5s want=%-5s %s"
+              % (label, bool(h), want, "ok" if good else "FAIL"))
+        ok &= good
     for i in (1, 2):
         os.remove(os.path.join(seamdir, "luke_p99_CROP_READ_CHUNK%d.md" % i))
 
@@ -890,7 +1233,8 @@ def read_chunks(data, book, page, series):
     return files
 
 
-def check_read(data, book, page, series, kit_dir=None):
+def check_read(data, book, page, series, kit_dir=None, *, ruled_book=None, defer_run=None,
+               psalms_evidence=None):
     """Screen a WHOLE READ: every chunk, AND THE SEAMS BETWEEN THEM.
 
     ⛔ THIS IS THE CHECK THAT THE PER-CHUNK PASS CANNOT MAKE, and idx 65 is why
@@ -911,20 +1255,48 @@ def check_read(data, book, page, series, kit_dir=None):
     print("READ %s: %s %s - %d chunk(s)" % (series.upper(), book, page, len(files)))
     print("=" * 68)
     hard, soft = [], []
+    rule = ruling(ruled_book or book, page)
+    if rule:
+        # A single chunk cannot witness the remote end of a routed segment or
+        # substitution. Validate the sources and bracket on the complete read.
+        full_lines, full_nums = {}, []
+        for f in files:
+            with io.open(f, encoding="utf-8") as fh:
+                text = fh.read()
+            full_lines.update(rows(section(text, "LINES")))
+            full_nums.extend(numerals(section(text, "NUMERALS")))
+        try:
+            rule.validate(full_nums, full_lines)
+        except ValueError as error:
+            hard.append(str(error))
     # (numeral, chunk name, the crop it sits on, that chunk's LINES rows)
     tail = None
+    prevnotes = ""
     for f in files:
-        h, s = check(f, kit_dir=kit_dir)
-        hard += ["%s: %s" % (os.path.basename(f), x) for x in h]
-        soft += ["%s: %s" % (os.path.basename(f), x) for x in s]
         with io.open(f, encoding="utf-8") as fh:
             _text = fh.read()
         nrows = numerals(section(_text, "NUMERALS"))
         lrows = dict(rows(section(_text, "LINES")))
+        stream_rows = None
+        if rule:
+            try:
+                stream_rows = rule.run_rows(nrows, lrows)
+            except ValueError:
+                pass  # check() reports the hard finding with the chunk name
+            else:
+                nrows = stream_rows[0]
+        h, s = check(f, kit_dir=kit_dir, rule=rule, stream_rows=stream_rows, defer_run=defer_run,
+                     psalms_evidence=psalms_evidence)
+        hard += ["%s: %s" % (os.path.basename(f), x) for x in h]
+        soft += ["%s: %s" % (os.path.basename(f), x) for x in s]
         print("")
         if nrows and tail is not None:
             prev, prevf, prevline, prevlines, prevnrows = tail
             first = nrows[0][1]
+            # t49: a declared opening-row substitution meets the seam at its EXPECTED value.
+            _open = opening_substitution(nrows, list(lrows.items()), section(_text, "NOTES"))
+            if _open is not None:
+                first = _open
             firstline = nrows[0][0]
             # ⛔ A WRAP CHUNK'S LAST NUMERAL IS NOT ITS SEAM NUMERAL. Read B's
             # chunk1 holds the page HEAD (line00-06) and its FOOT (line49-55);
@@ -939,13 +1311,22 @@ def check_read(data, book, page, series, kit_dir=None):
                 before = [(r[0], r[1]) for r in prevnrows if r[0] < firstcrop]
                 if before:
                     prevline, prev = before[-1]
+            # ★ Same blind spot as inside a chunk: a SHORT chapter (Joshua 20
+            # has 9 verses; idx 223 read A runs 9 -> 2 across chunk3/chunk4)
+            # is a chapter break when a `[chapter heading` tag sits on a crop
+            # between the two numerals, mid-line or not.
+            seam_heading = any(
+                prevline <= n <= firstline and
+                re.search(r"\[[^\]]*\bchapter heading\b", t, re.I)
+                for n, t in list(prevlines.items()) + list(lrows.items()))
             if first == prev + 1:
                 pass
-            elif first <= 3 and prev >= 10:
+            elif first <= 3 and (prev >= 10 or seam_heading):
                 soft.append("SEAM %s -> %s: the run drops %d -> %d, a CHAPTER "
                             "BREAK across the seam. Confirm the `Cap. N` heading."
                             % (prevf, os.path.basename(f), prev, first))
             else:
+                reason = defer_run(prevline, prev, firstline, first) if defer_run else None
                 gone = ", ".join(str(v) for v in range(prev + 1, first))
                 # ⛔⛔ A NUMERAL GAP HAS TWO CAUSES AND THEY HAVE OPPOSITE
                 # REMEDIES. Text can be MISSING, or it can be PRESENT and
@@ -971,7 +1352,40 @@ def check_read(data, book, page, series, kit_dir=None):
                         # apparatus-only crops (a whole bracket) are not text
                         if t and not re.match(r"^\s*\[[^\]]*\]\s*$", t):
                             between.append(n)
-                if between:
+                # ★ A HOLE THE PRINT REALLY HAS, ON A SEAM (dz20, 2026-12-05,
+                # Sirach v2p311 read B: 34:20 -> 23, a native look found NO
+                # digit for 21/22). Inside a chunk a NOTES declaration has
+                # always cleared this (the escape in check()); on a seam it
+                # could not, so read A passed and read B was an unclearable
+                # gate on the SAME printed fact, purely by where the chunk
+                # boundary fell. Stricter than the in-chunk escape: each
+                # missing numeral must be named on a NOTES line (either chunk)
+                # that ALSO says it is not printed. Reported, never corrected.
+                # Known-bad control: HEXAPLA_NO_SEAMDECL=1.
+                seam_declared = False
+                if not os.environ.get("HEXAPLA_NO_SEAMDECL") and first > prev + 1:
+                    _nl = (prevnotes + "\n" + section(_text, "NOTES")).splitlines()
+                    seam_declared = all(
+                        any(re.search(r"(?<!\d)%d(?!\d)" % v, ln) and
+                            re.search(r"not printed|no numeral|unnumbered|"
+                                      r"absent|damaged|cut off|torn|obscured",
+                                      ln, re.I)
+                            for ln in _nl)
+                        for v in range(prev + 1, first))
+                if reason:
+                    soft.append(f"L2 DEFERRED SEAM: {prev}@line{prevline:02d} -> {first}@line{firstline:02d}; {reason}")
+                elif seam_declared:
+                    soft.append(
+                        "SEAM %s -> %s: the printed run goes %d -> %d and the "
+                        "NOTES declare %s NOT PRINTED. Reported as printed, "
+                        "never corrected." % (prevf, os.path.basename(f),
+                                              prev, first, gone))
+                elif psalms_evidence and (reason := psalms_evidence[0](prevline, prev, firstline, first)):
+                    soft.append(f"PSALMS CROP ORDER SEAM: {prev}@line{prevline:02d} -> {first}@line{firstline:02d}; {reason}")
+                elif psalms_evidence and psalms_evidence[1](prevline, prev, firstline, first):
+                    soft.append(f"PSALMS POSITIONAL OPENING: {prev}@line{prevline:02d} -> {first}@line{firstline:02d}; "
+                                f"unnumbered body row {prev + 1} corroborated by both reads")
+                elif between:
                     # ⛔ Do NOT name one crop as «the» one: the run-on tail of
                     # the previous verse and the head of the unnumbered one
                     # both live in this span, and which crop the numeral sits
@@ -1013,6 +1427,7 @@ def check_read(data, book, page, series, kit_dir=None):
                            gone if gone else "a numeral"))
         if nrows:
             tail = (nrows[-1][1], os.path.basename(f), nrows[-1][0], lrows, nrows)
+            prevnotes = section(_text, "NOTES")
     print("=" * 68)
     print("READ %s TOTAL: %d hard, %d soft" % (series.upper(), len(hard), len(soft)))
     for x in hard:
@@ -1025,6 +1440,39 @@ def check_read(data, book, page, series, kit_dir=None):
     return hard, soft
 
 
+def psalms_inputs(args):
+    from pathlib import Path
+    import thorlaks_psalms as ps
+
+    if args.read:
+        if not args.book or args.book.lower() not in ("gen", "psalms") or not re.fullmatch(r"p\d+", args.page or ""):
+            return None
+        data = Path(args.data)
+        page = int(args.page[1:])
+        kit = (data / "research" / "_prep" / ps.KIT / args.page)
+        if page not in ps.PAGES or not (kit / "columns.json").is_file():
+            return None
+        files = {s: [Path(p) for p in read_chunks(data, args.book, args.page, s)] for s in "AB"}
+    else:
+        if not args.file or not args.kit_dir:
+            return None
+        kit = Path(args.kit_dir).resolve()
+        path = Path(args.file).resolve()
+        if (kit.parent.name != ps.KIT or not re.fullmatch(r"p\d+", kit.name)
+                or path.parent.name not in ("readA", "readB")
+                or path.parent.parent.name != f"lean_{kit.name}"):
+            return None
+        data = kit.parents[3]
+        page = int(kit.name[1:])
+        try:
+            files = {s: ps.staged_files(data, page, s) for s in "AB"}
+        except FileNotFoundError:
+            return None  # a read can be screened before its independent peer exists
+        if path not in files[path.parent.name[-1]]:
+            return None
+    return psalms_run_evidence(data, page, kit.parent.name, files)
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Screen one CROP READ CHUNK before it is stitched.")
@@ -1035,26 +1483,45 @@ def main():
                          "cannot see a numeral dropped on a chunk boundary.")
     ap.add_argument("--book")
     ap.add_argument("--page")
+    ap.add_argument("--ruled-book", help="actual book when --book is a file prefix")
     ap.add_argument("--series", default="A")
     ap.add_argument("--data", default=r"C:\Projects\Hexapla-releases")
     ap.add_argument("--kit-dir", help="the page's crop directory, to check the "
                                       "declared range against the crops on disk")
+    ap.add_argument("--psalms-l2", action="store_true", help="report physical-run conflicts backed by unresolved gutter evidence")
     ap.add_argument("--first-numeral", type=int,
                     help="the printed numeral this chunk must open at")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
         sys.exit(selftest())
+    defer = None
+    try:
+        evidence = psalms_inputs(a)
+        if a.psalms_l2:
+            from pathlib import Path
+            from thorlaks_psalms_l2 import continuity_deferral
+            if not a.page or not re.fullmatch(r"p[0-9]+", a.page) or a.series not in ("A", "B"):
+                ap.error("--psalms-l2 requires --page pNNN and --series A or B")
+            defer = continuity_deferral(Path(a.data), int(a.page[1:]), a.series)
+    except ValueError as error:
+        # Both optional evidence paths use load_page's strict two-read census.
+        # Let the base COVERAGE and RUN checks judge an incomplete census.
+        if not re.match(r"^p\d+ read [AB]: crop census differs from ", str(error)):
+            raise
+        evidence = defer = None
     if a.read:
         if not (a.book and a.page):
             ap.error("--read needs --book and --page")
-        hard, _ = check_read(a.data, a.book, a.page, a.series, kit_dir=a.kit_dir)
+        hard, _ = check_read(a.data, a.book, a.page, a.series, kit_dir=a.kit_dir, ruled_book=a.ruled_book,
+                             defer_run=defer, psalms_evidence=evidence)
         sys.exit(1 if hard else 0)
     if not a.file:
         ap.error("--file is required (or --read, or --selftest)")
     if not os.path.isfile(a.file):
         die("no such file: %s" % a.file)
-    hard, _ = check(a.file, kit_dir=a.kit_dir, first_numeral=a.first_numeral)
+    hard, _ = check(a.file, kit_dir=a.kit_dir, first_numeral=a.first_numeral,
+                    rule=ruling(a.ruled_book or a.book, a.page), defer_run=defer, psalms_evidence=evidence)
     sys.exit(1 if hard else 0)
 
 

@@ -153,6 +153,30 @@ def lev1(a, b):
     return any(l[:k] + l[k + 1:] == s for k in range(len(l)))
 
 
+def terminal_window_end(chapter_text, wt, ops, n_op, n_ours):
+    """Cap a tiny unmatched page tail at its source paragraph boundary.
+
+    SequenceMatcher's final replacement otherwise includes the entire chapter
+    remainder. Paragraphs are source units, NOT verse numbers. This is still
+    an approximate witness window. Refuse if no short source boundary exists;
+    never present an unbounded chapter remainder as one verse's evidence.
+    """
+    op, i1, i2, j1, j2 = ops[n_op]
+    if not (op == "replace" and i2 == n_ours and j2 == len(wt) and
+            j2 - j1 > max(8, 4 * (i2 - i1))):
+        return j2
+    if i2 - i1 > 2 or n_op == 0 or ops[n_op - 1][0] != "equal":
+        raise ValueError("terminal witness window has no safe local anchor")
+    count = 0
+    for paragraph in chapter_text.splitlines():
+        count += sum(bool(WORD.search(w)) for w in re.split(r"\s+", paragraph))
+        if count > j1:
+            if count - j1 <= max(8, 4 * (i2 - i1)):
+                return count
+            break
+    raise ValueError("terminal witness window has no short paragraph boundary")
+
+
 def classify(book, path):
     """-> list of (ch, verse, token_index, token, cls, witness_token)."""
     wit, our = witness(book), ours(path)
@@ -169,6 +193,13 @@ def classify(book, path):
         ops = sm.get_opcodes()
         start = len(rows)
         for n_op, (op, i1, i2, j1, j2) in enumerate(ops):
+            try:
+                j2 = terminal_window_end(wit[ch], wt, ops, n_op, len(flat))
+            except ValueError as e:
+                # 2026-11-04 (Joshua p206, a 2.5-verse ch 2 page tail): no safe bound -> an EMPTY window
+                # (no witness evidence for that tail), never the unbounded remainder, never a dead page.
+                sys.stderr.write("WARN %s %s: %s - tail op %d gets no witness window\n" % (book, ch, e, n_op))
+                j2 = j1
             # a SMALL disagreement with matching text on both sides is a
             # misread/loss/dittography suspect; a long one is a 1644 revision
             ctx = (n_op == 0 or ops[n_op - 1][0] == "equal") and \

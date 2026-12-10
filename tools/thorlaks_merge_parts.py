@@ -57,6 +57,10 @@ SEAM_HINT_RE = re.compile(
     r"mid-word|mid-verse|\(open\b|open —", re.I)
 from datetime import datetime
 from pathlib import Path
+from contextlib import redirect_stdout
+
+sys.dont_write_bytecode = True
+from thorlaks_merge_page import is_v2_part, require_predecessor, validate_part
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -714,7 +718,7 @@ def selftest():
     return 1 if fails else 0
 
 
-def main():
+def main(preview=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--book",
                     help="book name as it appears in the '## <Book> <N>' headings")
@@ -748,11 +752,42 @@ def main():
     prefixes = a.prefix or [a.book.lower().replace(" ", "")]
     seen, parts = set(), []
     for pre in prefixes:
-        for f in PARTS.glob(f"{pre}_p*.md"):
-            if f.name not in seen:
-                seen.add(f.name)
-                parts.append(f)
-    parts.sort(key=lambda p: int(PAGE_RE.search(p.name).group(1)))
+        for pattern in (f"{pre}_p*.md", f"{pre}_v2p*.md"):
+            for f in PARTS.glob(pattern):
+                if f.name not in seen:
+                    seen.add(f.name)
+                    parts.append(f)
+    v2 = [p for p in parts if is_v2_part(p.name)]
+    if v2:
+        if len(v2) != len(parts):
+            sys.exit("REFUSE: mixed p and v2p parts in one merge")
+        try:
+            ranges = {p.name: validate_part(p) for p in v2}
+            stem = a.book.lower().replace(" ", "")
+            if prefixes != [stem] or any(row[0] != stem for row in ranges.values()):
+                raise ValueError("Volume 2 parts must belong to the requested canonical book")
+            parts.sort(key=lambda p: ranges[p.name][1:])
+            for before, after in zip(parts, parts[1:]):
+                if ranges[before.name][2] >= ranges[after.name][1]:
+                    raise ValueError(f"overlapping Volume 2 ownership: {before.name}, {after.name}")
+            for name in a.touched:
+                name = os.path.basename(name)
+                if name not in ranges:
+                    raise ValueError(f"{name}: touched part was not selected")
+                if os.environ.get("HEXAPLA_BOOK_BOUNDARY") == name:
+                    # dz48 RULING Q3: a book's FIRST page may skip the gate only
+                    # when thorlaks_book_boundary's (a)-(c) hold for THIS part.
+                    from thorlaks_book_boundary import boundary_check
+                    why = boundary_check(name, (PARTS / name).read_text(encoding="utf-8"))
+                    if why:
+                        raise ValueError("book-boundary refused: " + "; ".join(why))
+                    print(f"BOOK-BOUNDARY {name}: (a)-(c) hold, predecessor gate skipped (dz48 Q3)")
+                    continue
+                require_predecessor(RESEARCH, ranges[name][1])
+        except ValueError as exc:
+            sys.exit(f"REFUSE: {exc}")
+    else:
+        parts.sort(key=lambda p: int(PAGE_RE.search(p.name).group(1)))
     if not parts:
         pats = ", ".join(f"{pre}_p*.md" for pre in prefixes)
         print(f"NO PART FILES matching {PARTS}\{{{pats}}}")
@@ -891,6 +926,8 @@ def main():
             for ch, v, name in hint:
                 print(f"    ch {ch} v{v}  tail in {name}")
 
+    if v2 and a.touched and conflicts:
+        sys.exit("REFUSE: conflicting verse text in Volume 2 parts")
     if a.out:
         out = Path(a.out)
     elif len(prefixes) > 1:
@@ -1030,6 +1067,8 @@ def main():
                   "WILL BE REVERTED by explicit request.")
 
     if not a.apply:
+        if preview is not None:
+            preview.write(text)
         print(f"\nDRY RUN — would write {out} ({len(text)} characters). "
               f"Re-run with --apply to write.")
         return
@@ -1045,4 +1084,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Internal chain transport: book bytes on stdout, ordinary diagnostics on stderr.
+    if "--preview" in sys.argv:
+        sys.argv.remove("--preview")
+        if "--apply" in sys.argv or "--selftest" in sys.argv:
+            sys.exit("--preview is only for a dry merge")
+        with redirect_stdout(sys.stderr):
+            main(preview=sys.__stdout__)
+    else:
+        main()

@@ -77,7 +77,7 @@ def count_prose():
     return _IN_SELFTEST and os.environ.get("HEXAPLA_COUNT_PROSE") == "1"
 
 # Docs in the same directory that are NOT chunk reports.
-EXCLUDE = ("campaign", "precampaign", "versified_hunt", "scanhunt", "report")
+EXCLUDE = ("campaign", "precampaign", "versified_hunt", "scanhunt", "report", "conventions", "method")
 
 CHAPTER_RE = re.compile(r"^##\s+(.+?)\s+(\d+)\s*$")
 VERSE_RE = re.compile(r"^(\d+)\s+\S")
@@ -86,7 +86,45 @@ VERSE_RE = re.compile(r"^(\d+)\s+\S")
 # is EXPECTED to differ from the KJV count; anything else is a real finding.
 # (book index, chapter) -> (printed count, note)
 KNOWN_DIVERGENCE = {
-    (22, 9): (20, "printed v20 merges KJV 9:20 and 9:21 — one versemap run"),
+    (17, 38): (38, "printed XXXVIII stops at 38 (KJV 38:1-36, 37a, 37b+38); KJV 38:39-41 are printed as XXXIX:1-3 and printed XXXIX:4-10 = KJV 39:1-7 (idx 482 line39-41, heading line40, reads A+B, W1 W2 W3; _work/_scratch/s18z8/q/D482_out/lean_p482/DIVERGENCE.md)"),
+    (17, 39): (38, "printed XXXIX runs to 38: KJV 38:39-41 = XXXIX:1-3, KJV 39:1-30 = XXXIX:4-33, KJV 40:1-5 = XXXIX:34-38; the XL heading follows (idx 483 line32, reads A+B, W1 W2 W3; _work/_scratch/s18z8/q/D483_out/lean_p483/DIVERGENCE.md)"),
+    (17, 40): (19, "printed XL = KJV 40:6-24 one for one (offset 5), 19 verses; the second printed 8 is filed by position as 9 (KJV 40:14); the XLI heading follows (idx 483 line54, reads A+B; _work/_scratch/s18z8/q/D483_out/lean_p483/DIVERGENCE.md)"),
+    (18, 3): (9, 'printed III has 9 numbered rows: the title (Psalmur Dauids/ ... Absalom.) is its own unnumbered verse, row 1 (conventions psalm-title row (a)); printed 2 = KJV 3:1 ... printed 9 = KJV 3:8 (idx 489 line69-95, reads A+B; Printed titles list: unnumbered own verse, carries 2: no; _work/_scratch/dz9/ret9/D489_out/lean_p489/DIVERGENCE.md)'),
+    (18, 4): (9, 'printed IV has 9 numbered rows: row 1 = the title head and row 2 = title tail + KJV 4:1 (conventions psalm-title row (d); idx 489 foot), printed 3-9 = KJV 4:2-8 one for one (idx 490 line03-23); idx 490 line01-02 `Thad er/ Thier Maktar Men/ ...` is the keyed gloss on Herrar, ruled to the apparatus (dz13); _work/_scratch/dz13/D490_out/lean_p490/DIVERGENCE.md)'),
+    (18, 5): (13, 'printed V carries its title as row 1 (conventions row 73): printed 1 = the KJV superscription (in KJV 5:1), printed 2-13 = KJV 5:1-12 one for one; 13 rows against KJV 12 (idx 490 line24-67, heading V line24, woodcut 5:2 line27 with the numeral 2 printed; reads A+B, numeral tables 2-13, W1 W2 W3; _work/_scratch/dz13/D490_out/lean_p490/DIVERGENCE.md)'),
+    (18, 6): (11, 'printed VI carries its title as row 1 (conventions row 73): printed 1 = the KJV superscription (in KJV 6:1), printed 2-11 = KJV 6:1-10 one for one; 11 rows against KJV 10 (idx 490 line68-99, heading VI line68, woodcut 6:2 line71 with NO numeral 2 printed, numerals 3-11 printed; reads A+B, W1 W2; _work/_scratch/dz13/D490_out/lean_p490/DIVERGENCE.md)'),
+    (18, 7): (18, 'printed VII has 18 rows: row 1 = the title (idx 490 line101R-103R, conventions row 73), row 2 = the woodcut opening (idx 491 line01, no numeral 2 seen by either read), printed 2-18 = KJV 7:1-17 one for one (idx 491); _work/_scratch/dz12/q/D491_out/lean_p491/DIVERGENCE.md)'),
+    (18, 8): (10, 'printed VIII = title row 1 + body 2-10 = KJV 8:1-9 (printed n = KJV n-1); 10 rows against KJV 9 (idx 491 line56R-line86R, heading VIII on the spanning crop line01 right piece (row 74), woodcut 8:2 line59; both reads; _work/_scratch/dz12/q/D491_out/lean_p491/DIVERGENCE.md)'),
+    (22, 3): (27, "printed III runs to 27: printed 3:27 (So th/ sio Konur munu ...) = KJV 4:1; the IIII heading follows (idx v2p010 line39-42, reads A+B; _work/_scratch/dz23/q/Dv2p010_out/lean_v2p010/DIVERGENCE.md)"),
+    (22, 4): (5, "printed IIII = KJV 4:2-6 one for one (offset 1), 5 verses; printed 4:1-4 on v2p010 line43-51, printed 4:5 on v2p011; the V heading follows (reads A+B; _work/_scratch/dz23/q/Dv2p010_out/lean_v2p010/DIVERGENCE.md)"),
+    (22, 7): (33, "printed VII runs to 33: printed 1-25 = KJV 7:1-25 one for one, printed 26-33 = KJV 8:1-8; the VIII heading follows (v2p013 line43, reads A+B; 1584 witness divides the same way; _work/_scratch/dz23/q/Dv2p013_out/lean_v2p013/DIVERGENCE.md)"),
+    (22, 8): (16, "printed VIII ends with printed 16 = KJV 9:1 (the IX heading follows at idx v2p014 line19); printed VIII 1 = KJV 8:9 (v2p013, woodcut, no numeral 1), offset +8 through printed 10, printed 11-15 re-cut KJV 8:19-22 (_work/_scratch/dz23/q/Dv2p014_out/lean_v2p014/DIVERGENCE.md)"),
+    (22, 13): (25, "printed XIII runs to 25: printed 13:4 = KJV 13:4a (ends Heidingiana.), printed 13:5 = KJV 13:4b+13:5 (opens DROTTIN Zebaoth byr eirn Her), printed 13:22 = KJV 13:22a, printed 13:23 = KJV 13:22b, printed 13:24-25 = KJV 14:1-2; the XIIII heading follows (idx v2p017 line01-45, reads A+B; 1584 witness divides the same way; _work/_scratch/dz23/q/Dv2p017_out/lean_v2p017/DIVERGENCE.md)"),
+    (22, 14): (25, "printed XIIII opens at KJV 14:3 (KJV 14:1-2 close printed XIII): printed 14:n = KJV 14:(n+2), printed 25 = KJV 14:27; 25 printed numerals (v2p017 line45-53 XIIII heading, woodcut, 2-6; v2p018 line01-31 7-25, the XV heading at line32; reads A+B; _work/_scratch/dz23/q/Dv2p018_out/lean_v2p018/DIVERGENCE.md)"),
+    (22, 15): (5, "printed XV = KJV 14:28-32 (the burden of Philistia), 5 printed numerals, whole on idx v2p018 (XV heading line32, woodcut line33, numerals 2-5, XVI heading line43; reads A+B; 1584 witness the same; _work/_scratch/dz23/q/Dv2p018_out/lean_v2p018/DIVERGENCE.md)"),
+    (22, 43): (27, "printed XLIII runs to 27: printed 43:27 = KJV 43:27+43:28 (KJV 43:28 thar fyrer tha hefe eg saurgad tha [HN]ofdingia [HN]elgedomsins ... z Israel ad [HN]aedungu, no numeral 28); the XLIIII heading follows (idx v2p040 line16-18; reads A+B, W1 W2 W3 numerals 0 disagreements; _work/_scratch/dz154/DIVERGENCE_isaiah43.md)"),
+    (22, 45): (27, "printed XLV runs to 27: printed 45:1-25 = KJV 45:1-25, printed 45:26 (ornate B, El er nidr beygdr) = KJV 46:1, printed 45:27 = KJV 46:2; the XLVI heading follows (idx v2p042 line27-31, numerals 26/27 reads A+B, heading reads A+B + look P36; _work/_scratch/dz156/v2p042_DIVERGENCE.md)"),
+    (22, 46): (9, "printed XLVI = KJV 46:3-11 one for one (offset 2), 9 verses; the XLVII heading follows and XLVII:1-2 = KJV 46:12-13, XLVII:3 (v2p043) = KJV 47:1 (idx v2p042 line31-49, numerals 2-9 reads A+B, headings reads A+B + look P36/N1; _work/_scratch/dz156/v2p042_DIVERGENCE.md)"),
+    (22, 47): (17, "printed XLVII = KJV 46:12-13 + 47:1-15 (offset 2), 17 verses; XLVII:3 (v2p043 line01) = KJV 47:1, XLVII:17 = KJV 47:15; heading XLVIII follows (v2p043 line33, reads A+B), XLVIII = KJV 48 one for one. Evidence _work/_scratch/dz157/v2p043_DIVERGENCE.md (dz157, 2026-12-09)"),
+    (22, 50): (10, "printed L runs to 10: printed 50:10 (ornate H, Vor er thar a medal ydar) = KJV 50:10+50:11 (Siaid/ Thier aller sem Ellden vppkueiked ... munud thier liggia, no numeral 11); v2p046 opens KJV 51:1 [HN]eyred (idx v2p045 line47-51, numerals 8-10 reads A+B, look P31/P34/F01/N1; _work/_scratch/dz159/v2p045_DIVERGENCE.md)"),
+    (22, 52): (12, "printed LII runs to 12: printed 52:1-12 = KJV 52:1-12 one for one; KJV 52:13-15 open printed LIII (heading LIII at v2p047 line25, reads A+B). Evidence _work/_scratch/dz161/v2p047_DIVERGENCE.md (dz161, 2026-12-09)"),
+    (22, 53): (15, "printed LIII = KJV 52:13-15 + 53:1-12 (offset 3), 15 verses expected: LIII:1 (ornate initial, JA thu minn thion mun forsialega breyta) = KJV 52:13, LIII:4 (En huor trwer vorre Predikan) = KJV 53:1, LIII:13 = KJV 53:10 (v2p047 foot); LIII:14-15 on v2p048, verified when it is ruled. Evidence _work/_scratch/dz161/v2p047_DIVERGENCE.md (dz161, 2026-12-09)"),
+    (22, 56): (13, "printed LVI runs to 13: printed 56:1-12 = KJV 56:1-12 one for one, printed 56:13 (ornate initial, [HN]n sa hin Riett[?]erduge han fortynest ... huilast j synu Suefnhwsuin) = KJV 57:1+57:2 (no numeral 14); the LVII heading follows and printed LVII:1 (ornate initial, G thier komid hingad) = KJV 57:3 (offset 2) (idx v2p049 line45-49, numerals 2-13 reads A+B, W numerals 0 disagreements, heading LVII reads A+B; dz163 look049; _work/_scratch/dz163/v2p049_digest.txt, dz163 2026-12-09)"),
+    (22, 57): (19, "printed LVII runs to 19: printed 57:1-19 = KJV 57:3-21 (offset 2, since printed 56:13 = KJV 57:1+2); printed 57:19 ([HN]iner Ogudlegu hafa onguan frid/ seiger min Gud.) = KJV 57:21; the LVIII heading follows and printed LVIII:1-10 = KJV 58:1-10 one for one (idx v2p050 line01-31, numerals 4-19 reads A+B, W numerals 0 disagreements, heading LVIII reads A+B; dz164 look050; _work/_scratch/dz164/v2p050_digest.txt, dz164 2026-12-09)"),
+    (22, 65): (24, "printed LXV runs to 24: printed 65:1-23 = KJV 65:1-23 one for one, printed 65:24 (Og thad skal skie/ ad fyrr en thr kalla ... vil eg heyra.) = KJV 65:24+65:25 (Vlfuren z Lambid ... seiger DROTTIN., no numeral 25); the LXVI heading follows and printed LXVI:1-12 = KJV 66:1-12 one for one (idx v2p056 line21-line25, numerals 16-24 reads A+B, W numerals 0 disagreements, heading LXVI reads A+B; dz173 look056; _work/_scratch/dz173/v2p056_digest.txt, dz173 2026-12-09)"),
+    (22, 16): (23, "printed XVI = KJV 15:1-16:14: printed XVI:1-9 = KJV 15:1-9 (XVI:1 'Etta er Byrdenn yfer Moab' on v2p018, XVI:9 'Votnenn til Dimon eru full af Bloode'), printed XVI:10-23 = KJV 16:1-14 (XVI:10 'wt sende thier Landsins Herrar Lombenn af Sela' = KJV 16:1, XVI:23 'A thremur arum/ lijka sem eins Verkmans ar eru' = KJV 16:14); 23 printed numerals, no heading between; the XVII heading follows (idx v2p019 line39, reads A+B + page-render look; _work/_scratch/dz133/PLAN.md)"),
+    (23, 1): (22, "printed I runs to 22: printed I:1-19 = KJV 1:1-19, printed I:20-22 = KJV 2:1-3; the II heading follows (idx v2p059 line48, reads A+B; printed II:1-3 = KJV 2:4-6, offset 3, successor v2p060 printed 4 = KJV 2:7; _work/_scratch/dz24/q/Dv2p059_out/lean_v2p059/DIVERGENCE.md)"),
+    (23, 2): (39, "printed II:1-34 = KJV 2:4-37; printed II:35-39 = KJV 3:1-5 (clause recuts at 34/35 and 37/38 are findings); III follows (v2p059-v2p061 reads A+B; K459 audit _work/_scratch/dz26/q/K459_out/VERDICT.tsv)"),
+    (23, 3): (20, "printed III:1-20 = KJV 3:6-25 (III:1 'j tijd Kongsins Josia' = KJV 3:6); IIII opens at KJV 4:1 (v2p061-v2p062 reads A+B; K459 audit _work/_scratch/dz26/q/K459_out/VERDICT.tsv)"),
+    (23, 7): (36, "printed VII:1-32 = KJV 7:1-32, printed VII:33 = KJV 7:33+7:34, printed VII:34-36 = KJV 8:1-3; printed VIII:1-19 = KJV 8:4-22 (VIII:10 = 8:13 + the opening question of 8:14); IX resumes KJV (v2p066-v2p067 reads A+B; K460 _work/_scratch/dz26/k460/tree/drafts/v2p067/out/DIVERGENCE.md)"),
+    (23, 8): (19, "printed VII:1-32 = KJV 7:1-32, printed VII:33 = KJV 7:33+7:34, printed VII:34-36 = KJV 8:1-3; printed VIII:1-19 = KJV 8:4-22 (VIII:10 = 8:13 + the opening question of 8:14); IX resumes KJV (v2p066-v2p067 reads A+B; K460 _work/_scratch/dz26/k460/tree/drafts/v2p067/out/DIVERGENCE.md)"),
+    (23, 20): (17, 'printed XX runs to 17: printed XX:1-14 = KJV 20:1-14, printed XX:15 = KJV 20:15+20:16 (Sa hinn same Madur = KJV 16, no numeral printed), printed XX:16-17 = KJV 20:17-18; the XXI heading follows (v2p077-v2p078 reads A+B, both «numerals run 12-17 with no hole»; _work/_scratch/dz39/PLAN.md)'),
+    (25, 2): (19, "printed II runs to 19: printed II:1-10 = KJV 2:1-10, printed II:11-19 = KJV 3:1-9 (II:11 'Et þu þad sem fyrer þier er/ sem er þetta Brieß' = KJV 3:1, II:19 'so hardt sem eirn Adamas' = KJV 3:9); the III heading follows (idx v2p121 line43, reads A+B numeral runs 11-19 with no hole); printed III:1 = KJV 3:10 (III:1-5 = KJV 3:10-14 on v2p121; dz56 Opus main, _work/_scratch/dz56/PLAN.md)"),
+    (25, 3): (18, "printed III runs to 18: printed III:1-18 = KJV 3:10-27 (printed II already holds KJV 3:1-9); III:1-5 on v2p121, III:5 tail + III:6-18 on v2p122 (III:6 'hia Vatnenu Chebar' = KJV 3:15, III:18 'huor hñ heyrer/ sa heyre þad' = KJV 3:27); the IV heading follows on v2p122 and IV:1 'Tak þu eirn Tigulstein' = KJV 4:1 (dz57 Opus main, _work/_scratch/dz57/PLAN.md)"),
+    (25, 13): (22, "printed XIII runs to 22: the page-render look finds NO numeral between 13:20 'hughreysted.' and 'Og eg vil j sundur ryßa ydar Kodda' (high), so printed XIII:20 = KJV 13:20-21 (pillows + kerchiefs), XIII:21 'hrelldud [HN]iortun Riettferdugra' = KJV 13:22, XIII:22 'ecke meir Predika ... onytsamlega Lærdoma' = KJV 13:23; XIII:1-19 = KJV 13:1-19 verse by verse; the XIIII heading follows on v2p130 and XIIII:1 = KJV 14:1 (dz68 ruling, dz69 pin, Opus main, _work/_scratch/dz68/PLAN.md + dz69/PLAN.md)"),
+    (25, 20): (44, "printed XX runs to 44: the XXI heading follows XX:44 'seiger DROTTEN DROTTEN.' on v2p138, and printed XXI:1 'Ord DROTTINs skiede til mijn' = KJV 20:45, XXI:2 'Set thu thitt Andlit a mote Sudrenu' = KJV 20:46a, XXI:3 = KJV 20:46b-47, XXI:4 'Og allt Holld skal thad sia' = KJV 20:48 (Luther division, KJV 20:45-49 = XXI:1-5); XX:1-44 = KJV 20:1-44 verse by verse (dz80 ruling + pin, Opus main, _work/_scratch/dz79/PLAN.md + dz80/PLAN.md)"),
+    (25, 21): (38, "printed XXI runs to 38: printed XXI:1-5 = KJV 20:45-49 (Luther division, see Ezekiel 20), XXI:6-24 = KJV 21:1-19a (XXI:6 'Og Ord DROTTins skiede til myn' = KJV 21:1, XXI:17 'Kalla haatt z Aep' = KJV 21:12), XXI:25 'Og set eitt Merke fram fyrer a Veigen' = KJV 21:19b (the print splits KJV 21:19), XXI:26-38 = KJV 21:20-32 (XXI:36 'Og tho ad Suerded slijdrest' = KJV 21:30, XXI:38 'Thu skallt vera Ellds matr' = KJV 21:32); the XXII heading follows on v2p140, both reads (dz82 pin, Opus main, _work/_scratch/dz82/PLAN.md)"),
+    (22, 9): (20, "printed IX opens at KJV 9:2 (KJV 9:1 is printed as VIII:16), so printed n = KJV 9:n+1 and printed 20 = KJV 9:21; 20 printed numerals, nothing merged (idx v2p014 line19-52, reads A+B numeral tables 2-20, no numeral 1 under the woodcut; successor v2p015 opens X at KJV 10:1; _work/_scratch/dz23/q/Dv2p014_out/lean_v2p014/DIVERGENCE.md)"),
     # Galatians 5, found by the ch3-6 chunk 2026-08-11. KJV 5:25-26 are printed
     # UNNUMBERED at the head of printed chapter VI, before its «1». So printed
     # ch5 holds 24 numbered verses and ch6 holds 18 numbered verses plus an
@@ -105,6 +143,9 @@ KNOWN_DIVERGENCE = {
     # "## Philippians 2", which this parser cannot see BY DESIGN.
     # Do not "fix" the chunk by inventing a 30 the print does not have.
     (49, 2): (29, "KJV 2:30 printed unnumbered, running on from v29"),
+    # -- Amos, dz186 2026-12-09 (same pin as thorlaks_part_check.py; dz185 v2p211 rule-apply gate COUNT 18/15)
+    (29, 1): (18, "printed I runs to 18: I:1-15 = KJV 1:1-15, I:16-18 (Moab) = KJV 2:1-3; the II heading follows on v2p211 (reads A+B; _work/_scratch/dz185/PLAN.md)"),
+    (29, 2): (13, "printed II = KJV 2:4-16 one for one (offset 3), 13 verses; the III heading follows on v2p212 (K478 draft; verified again when v2p212 is ruled)"),
     # -- Mark, settled 2026-09-07 against the page images; registered here
     # 2026-09-09, when thorlaks_mark.md was first merged and this audit
     # could finally see the book at all. Full evidence, naming the crop
@@ -146,6 +187,24 @@ KNOWN_DIVERGENCE = {
     (57, 9): (27, "no printed 28 or 29 - KJV 28 joined onto v27 (idx 219, three looks; s45 MAIN_RULING_O4_HEB9.md)"),
     (0, 49): (32, "print 29 = KJV 29+30, 30 = 31a, 31 = 31b+32, 32 = 33 (genesis_kit1 p62, both reads)"),
     (63, 1): (15, "KJV 1:14 printed as two verses, 14 and 15 (idx 213)"),
+    # -- MID-CHAPTER unnumbered verses (Fable s80 ruling § 2 F3, _work/_scratch/num_common/s80_p131_p134): a 3rd element
+    # names the printed HOLE; the run then spans count + len(holes) and ONLY that exact hole list is excused (any other
+    # gap, and anything beyond the span, still reports). Numbers 4:5 gets its count pin only when chapter 4 is complete.
+    (3, 1): (53, "KJV 1:41 printed unnumbered, running on inside v40 (idx 132 line08-09, reads A+B; W1/W2 tables 40 then 42)", [41]),
+    # Fable s84 ruling § 2 F1: chapter 4 complete with idx 136 - two printed holes.
+    (3, 4): (47, "KJV 4:5 and 4:26 printed unnumbered, running on inside v4 / v25 (idx 134 line50-53; idx 135 line35-37, reads A+B; W1/W2 no numeral 26 seen)", [5, 26]),
+    (3, 18): (31, "KJV 18:32 printed unnumbered, running on inside v31 (idx 151 line19-22, reads A+B; XIX heading on line23; s92 R-c)"),
+    (4, 11): (31, "KJV 11:4 printed unnumbered, running on inside v3 (idx 181 line42, reads A+B; W1/W2/W3 each NOT PRINTED)", [4]),
+    # s16s (2026-11-14, deu_common/lean_p230/RULING.md H12): Judges 2 - one printed hole.
+    (6, 2): (22, "KJV 2:2 printed unnumbered, running on inside v1 (idx 230 line19-24, reads A+B each checked every L/R crop, first numeral after the II heading is 3; s16s p230 ruling, precedent Numbers 18:32 s92 / Deuteronomy 11:4 s104)", [2]),
+    (1, 15): (26, "KJV 15:27 printed unnumbered under the XVI heading before numeral 1 (idx 78 line14-16, exodus_p78, reads A+B)"),
+    # dz203 (2026-12-09, dz203/v2p223_header.txt): Micah 4, same entry as thorlaks_part_check.py.
+    (32, 4): (14, "printed IIII runs to 14: printed 4:1-13 = KJV 4:1-13 one for one, printed 4:14 (En~ thu Stryds kuina/ ... Kin~beinen~ med Kieppum.) = KJV 5:1; the V heading follows (idx v2p223 heading IIII line08, V line39; reads A+B numeral tables 2-14, no numeral 1 under the woodcut; look223 P14; Luther numbering, printed V then opens at KJV 5:2)"),
+    (32, 5): (14, "printed V runs to 14: printed 5:1-14 = KJV 5:2-15 (Luther numbering; printed 4:14 = KJV 5:1); the VI heading follows on idx v2p224 line15 (reads A+B numeral tables 6-14, look224 SEAM04 line14 `ia hlyda.` alone, heading VI both reads)"),
+    # -- dz237 2026-12-10 (same pins as thorlaks_part_check.py; dz234 PLAN Next 4 audit flags)
+    (8, 3): (22, "printed III runs to 22: printed III:1-21 = KJV 3:1-21, printed III:22 'Og Samuel hoof vpp ad predika fyrer ollum Israel.' = KJV 4:1a; the IIII heading follows and printed IIII:1 (ornate initial, Israels Lydur foor wt j moot theim Philisteis) = KJV 4:1b (idx 260 line10 numeral 22, NUMERALS tables reads A+B; _parts/1samuel_p260.md; dz237 2026-12-10)"),
+    (8, 20): (43, "printed XX runs to 43: printed XX:1-42 = KJV 20:1-42a, printed XX:43 'Og Jonathan tok sig vpp/ og kom j Borgena.' = KJV 20:42b (Luther division); the XXI heading follows and printed XXI:1 (Dauid kom til Nobe) = KJV 21:1 (idx 277 line43 numeral 43, NUMERALS tables reads A+B; _parts/1samuel_p277.md; dz237 2026-12-10)"),
+    (10, 22): (54, "printed XXII runs to 54: printed 22:44 'Tho took han ecke burt thaer Haeder' = KJV 22:43b (numeral 44 at idx 342 line53, reads A+B), so printed 22:n = KJV 22:n-1 from 45 on; printed 52-54 = KJV 22:51-53 on idx 344 (numeral 53 line06, 54 line09, reads A+B; the part marks 52 unnumbered while both NUMERALS tables list 52 at line04 - the count is 54 either way); 2 Kings follows on idx 344 (_parts/1kings_p342.md, 1kings_p344.md; dz237 2026-12-10)"),
 }
 
 
@@ -158,10 +217,14 @@ def load_kjv():
 
 def parse(path, names):
     """-> {(bookIdx, chapter): [verse numbers, in file order]}"""
+    return parse_lines(Path(path).read_text(encoding="utf-8").splitlines(), names)
+
+
+def parse_lines(lines, names):
     out = {}
     key = None
     unknown = set()
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
+    for line in lines:
         m = CHAPTER_RE.match(line)
         if m:
             book, ch = m.group(1).strip(), int(m.group(2))
@@ -357,6 +420,19 @@ def selftest():
            f"7c. {bname} {bch}: the KJV count ({kjv_count}) differs from the pin "
            f"({tcount}), so a file holding the KJV count is FLAGGED against the "
            f"pin (gaps/extra={gaps_for(kjv_count)})")
+        # 7d (Fable s80 F3): a 3-element pin excuses ONLY its named hole. Numbers 1 pins 53 with hole [41]:
+        # 1-54 minus 41 passes; 1-54 minus 42 (an undeclared hole) and 1-53 (the last verse lost) still report.
+        def hole_gaps(have, key=(3, 1)):
+            target, _n = expected_pair(counts, key)
+            holes = pinned_holes(key)
+            span = target + len(holes)
+            g = [v for v in range(1, span + 1) if v not in have]
+            return ([] if holes and g == holes else g) + [v for v in have if v > span]
+        h41 = [v for v in range(1, 55) if v != 41]
+        h42 = [v for v in range(1, 55) if v != 42]
+        ok(hole_gaps(h41) == [] and hole_gaps(h42) == [42] and hole_gaps(list(range(1, 54))) != [],
+           f"7d. a pinned printed hole is excused exactly: Numbers 1 without 41 -> {hole_gaps(h41)}, "
+           f"without 42 -> {hole_gaps(h42)}, 1-53 -> {hole_gaps(list(range(1, 54)))}")
     else:
         ok(False, "7. KNOWN_DIVERGENCE is empty; cannot test both directions")
 
@@ -393,7 +469,13 @@ def main():
     ap.add_argument("--selftest", action="store_true",
                     help="control on parse() with synthetic chunk reports; never "
                          "reads research/")
+    ap.add_argument("--preview", action="store_true",
+                    help="audit one proposed merged book from stdin")
+    ap.add_argument("--open-tail", action="store_true",
+                    help="with --preview, allow unwritten text after the last printed verse")
     args = ap.parse_args()
+    if (args.open_tail and not args.preview) or (args.preview and args.book is None):
+        ap.error("--preview requires --book and --open-tail requires --preview")
     if args.selftest:
         sys.exit(selftest())
 
@@ -415,7 +497,19 @@ def main():
     # BEST copy per chapter, or the fragment manufactures a phantom "short".
     best, sources, unknown_books = {}, {}, set()
     files = 0
-    for path in sorted(glob.glob(str(RESEARCH / "thorlaks_*.md"))):
+    if args.preview:
+        path = "<proposed merged book>"
+        got, unknown_books = parse_lines(sys.stdin.read().splitlines(), names)
+        best = {key: verses for key, verses in got.items() if verses}
+        sources = dict.fromkeys(best, path)
+        if unknown_books or not best or any(b != args.book for b, _ in best):
+            print("⛔ Proposed merge lacks scripture for the requested book or names another book.")
+            return 2
+        if any(not 1 <= ch <= len(counts[b]) for b, ch in best):
+            print("⛔ Proposed merge has an out-of-grid chapter.")
+            return 1
+    live_paths = [] if args.preview else sorted(glob.glob(str(RESEARCH / "thorlaks_*.md")))
+    for path in live_paths:
         base = os.path.basename(path).lower()
         if base.endswith(".bak") or any(x in base for x in EXCLUDE):
             continue
@@ -437,7 +531,7 @@ def main():
             print(f"    {b!r}")
         print()
 
-    if files == 0:
+    if files == 0 and not args.preview:
         print("No chunk reports found yet — nothing transcribed.")
         print(f"(looked for {RESEARCH}/thorlaks_*.md)")
         return 0
@@ -452,13 +546,21 @@ def main():
     for b in books:
         exp = counts[b]
         have = [c for c in range(1, len(exp) + 1) if (b, c) in best]
+        # dz28 (Fable ruling J1): a chapter key outside 1..len was skipped SILENTLY
+        # (Judges 0 sat in a merged book unreported). Report it as a problem.
+        # ⚠ KNOWN-BAD CONTROL: HEXAPLA_NO_CH0=1 restores the old silent skip.
+        off_grid = sorted(c for (bb, c) in best if bb == b and not 1 <= c <= len(exp))
+        if off_grid and not os.environ.get("HEXAPLA_NO_CH0"):
+            problems.append(f"{booknames[b]} {', '.join(map(str, off_grid))}: "
+                            f"chapter outside the grid 1..{len(exp)} (never a verse row)")
         tot = sum(len(best[(b, c)]) for c in have)
         want = sum(exp)
         grand += tot
         grand_exp += want
         if not have:
             continue
-        missing = [c for c in range(1, len(exp) + 1) if c not in have]
+        missing = [c for c in range(1, (have[-1] if args.open_tail else len(exp)) + 1)
+                   if c not in have]
         bad = []
         for c in have:
             verses = best[(b, c)]
@@ -466,11 +568,16 @@ def main():
             if (b, c) in KNOWN_DIVERGENCE:
                 applied_divergences.append((b, c, target, note, len(verses)))
             dupes = sorted({v for v in verses if verses.count(v) > 1})
-            gaps = [v for v in range(1, target + 1) if v not in verses]
-            extra = [v for v in verses if v > target]
+            holes = pinned_holes((b, c))
+            span = target + len(holes)
+            stop = min(span, max(verses)) if args.open_tail and c == have[-1] else span
+            gaps = [v for v in range(1, stop + 1) if v not in verses]
+            if holes and gaps == [v for v in holes if v <= stop]:
+                gaps = []
+            extra = [v for v in verses if v > span]
             if dupes or gaps or extra:
                 bad.append((c, len(verses), target, dupes, gaps, extra, note))
-        status = "OK" if not missing and not bad else "!!"
+        status = ("PREFIX" if args.open_tail else "OK") if not missing and not bad else "!!"
         print(f"{booknames[b]:<18}{len(have):>4}/{len(exp):<5}"
               f"{tot:>8}/{want:<7}   {status}")
         if missing:
@@ -774,8 +881,16 @@ def expected(counts, key):
 def expected_pair(counts, key):
     b, c = key
     if key in KNOWN_DIVERGENCE:
-        return KNOWN_DIVERGENCE[key]
+        return tuple(KNOWN_DIVERGENCE[key][:2])
     return (counts[b][c - 1] if c - 1 < len(counts[b]) else 0), ""
+
+
+def pinned_holes(key):
+    """The printed holes a 3-element pin names (Fable s80 F3), else []. HEXAPLA_NO_PINHOLES=1 -> [] (control)."""
+    pin = KNOWN_DIVERGENCE.get(key)
+    if os.environ.get("HEXAPLA_NO_PINHOLES") == "1" or not pin or len(pin) < 3:
+        return []
+    return sorted(pin[2])
 
 
 def better(new, old, exp):

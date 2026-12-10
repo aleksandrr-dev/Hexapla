@@ -40,14 +40,17 @@ import io
 import os
 import re
 import sys
+from pathlib import Path
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception:  # noqa
     pass
 
-DATA = r"C:\Projects\Hexapla-releases"
-LINE_RE = re.compile(r"^\s*line(\d{2})\s*\|\s*(.*?)\s*$")
+from thorlaks_ruled_stream import ruling
+
+DATA = os.environ.get("HEXAPLA_STITCH_DATA", r"C:\Projects\Hexapla-releases")
+LINE_RE = re.compile(r"^\s*line(\d{2,3})\s*\|\s*(.*?)\s*$")
 _CHAP_HINT = re.compile(r"\[(?:[^\]]*\b(?:chapter|cap\.?|capitule|roman numeral)\b[^\]]*)\]", re.I)
 # ⛔ A NEGATED chapter mention is not a chapter. Luke idx 67 read B line00 came
 # back as `[page header, not a chapter heading: S.Lucæ]` - a correct report -
@@ -68,6 +71,7 @@ class _Hint(object):
 
 CHAP_HINT = _Hint()
 ROMAN_ONLY = re.compile(r"^\s*\[?\s*(?:Cap\.?\s*)?[IVXLC]{1,6}\.?\s*\]?\s*$")
+BLANK_SLIVERS = re.compile(r"^\[blank paper, (?:top )?slivers of the chapter heading below, no legible text\]$", re.I)
 NONTEXT = re.compile(r"^\s*\[[^\]]*\]\s*$")
 # ⛔ A crop the reader OPENS by declaring it carries no body text is apparatus,
 # whatever else the line then says. idx 62 line00 came back as
@@ -81,7 +85,7 @@ RUNHEAD = re.compile(
     re.I)
 
 
-def load_chunks(book, page, series="A"):
+def load_chunks(book, page, series="A", *, paths=None):
     # ⚠ The METHOD CHANGE (owner, 2026-09-17) runs TWO independent crop reads of
     # each page with OFFSET chunk boundaries. Read A writes `_CROP_READ_CHUNK*`,
     # read B writes `_CROP_READB_CHUNK*`. ⛔ Without --series, read B silently
@@ -89,6 +93,8 @@ def load_chunks(book, page, series="A"):
     tag = "CROP_READ" if series.upper() == "A" else "CROP_READ%s" % series.upper()
     pat = os.path.join(DATA, "_work", "%s_%s_%s_CHUNK*.md" % (book.lower(), page, tag))
     files = sorted(glob.glob(pat), key=lambda p: int(re.search(r"CHUNK(\d+)", p).group(1)))
+    if paths is not None:
+        files = paths
     if not files:
         print("[X] no chunk files match %s" % pat)
         sys.exit(1)
@@ -117,7 +123,9 @@ def load_chunks(book, page, series="A"):
 
 
 def coverage(lines, book, page, kit):
-    prep = os.path.join(DATA, "research", "_prep", kit, page)
+    from thorlaks_page_ids import kit_page
+
+    prep = os.path.join(DATA, "research", "_prep", kit, kit_page(page))
     # ⛔ STRICT `lineNN.png` - NOT `line*.png`. A reader that zooms a glyph
     # writes its scratch beside the crops (`line06_full.png`,
     # `line06_kglyph.png` landed in luke_kit2/p63 on 2026-09-17), and the loose
@@ -129,7 +137,7 @@ def coverage(lines, book, page, kit):
     scratch = []
     on_disk = []
     for p in glob.glob(os.path.join(prep, "line*.png")):
-        m = re.match(r"^line(\d{2})\.png$", os.path.basename(p))
+        m = re.match(r"^line(\d{2,3})\.png$", os.path.basename(p))
         if m:
             on_disk.append(int(m.group(1)))
         else:
@@ -193,7 +201,7 @@ def numeral_table(appendix_lines):
             continue
         if not cols[0].lower().startswith("line"):
             continue
-        m_line = re.match(r"^line(\d{2})$", cols[0])
+        m_line = re.match(r"^line(\d{2,3})$", cols[0])
         if not m_line:
             # e.g. «line51/52» - a numeral straddling the gap BETWEEN two crops.
             # ⛔ Never guess which crop owns it; but never drop it in silence
@@ -224,11 +232,16 @@ def numeral_table(appendix_lines):
 # hint opened a false chapter on four of eleven already-merged Luke stitches
 # (p62A, p64B, p67A, p67B). Those eleven re-stitch byte-identical with this.
 _CHAP_TAG = re.compile(
-    r"\[\s*(?:chapter heading|chapter numeral|cap\.)[^\]]*?\b[IVXL]{1,7}\b[^\]]*\]", re.I)
+    r"\[\s*(?:chapter heading|chapter numeral|cap\.)[^\]]*?\b[IVXLC]{1,7}\b[^\]]*\]", re.I)
 _CHAP_TAG_NOT = re.compile(r"initial|ornat|ornament|drop|decorat|capital|illegible", re.I)
 
 
-def _segments(lines):
+_CATCHWORD_TAG = re.compile(
+    r"\[\s*(?:catch[ -]?word|(?:right[ -])?foot(?:er|[ -]tail)?)\b[^\]]*\]", re.I)
+_SEPARATOR_ONLY = re.compile(r"[\s/|]+")
+
+
+def _segments(lines, ordered=None):
     u"""Yield (lineNN, text) in crop order, SPLITTING a crop at a chapter tag
     that shares the crop with body text.
 
@@ -243,8 +256,16 @@ def _segments(lines):
     after it. A running-head tag is never split - it is apparatus whole.
     Known-bad control: HEXAPLA_NO_MIDTAG=1.
     """
-    for n in sorted(lines):
-        t = lines[n].strip()
+    rows = ((n, lines[n], None) for n in sorted(lines)) if ordered is None else ordered
+    for n, text, boundary in rows:
+        t = text.strip()
+        foot = _CATCHWORD_TAG.search(t)
+        if foot and not foot.start():
+            yield n, t, None
+            continue
+        apparatus = t[foot.start():] if foot else None
+        if foot:
+            t = t[:foot.start()].strip()
         m = None
         if (os.environ.get("HEXAPLA_NO_MIDTAG") != "1" and not RUNHEAD.match(t)
                 and not NONTEXT.match(t)):
@@ -254,17 +275,76 @@ def _segments(lines):
             if m and re.search(r"\brunning\b|\bfolio\b|\bpage head", m.group(0), re.I):
                 m = None
         if not m:
-            yield n, t
-            continue
-        before, after = t[:m.start()].strip(), t[m.end():].strip()
-        if before:
-            yield n, before
-        yield n, m.group(0)
-        if after:
-            yield n, after
+            if not apparatus or not _SEPARATOR_ONLY.fullmatch(t):
+                yield n, t, boundary
+        else:
+            before, after = t[:m.start()].strip(), t[m.end():].strip()
+            if before:
+                yield n, before, boundary
+            yield n, m.group(0), None
+            if after and not (apparatus and _SEPARATOR_ONLY.fullmatch(after)):
+                yield n, after, boundary if not before else None
+        if apparatus:
+            yield n, apparatus, None
 
 
-def stitch(lines, chapter, verse, numerals=None):
+def coordinate_heading(text, chapter, coordinate_book):
+    """(chapter, first expected verse) after a printed chapter heading.
+
+    ⚠ 1 CHRONICLES PRINTS 30 CHAPTERS, THE KJV 29 (s16t 2026-11-14, Codex
+    K93 V2; research/THORLAKS_CAMPAIGN.md «KNOWN DIVERGENCES» 1): printed V
+    = KJV 4:24-43 and keeps KJV's verse numbers, printed VI-XXX = KJV 5-29.
+    The old `chapter += 1` filed printed V as chapter 5 verse 1 and every
+    later chapter one too high. With --coordinate-book 1chronicles the
+    heading's own roman numeral decides (exactly one, or refuse). Every
+    other book keeps `chapter + 1, 1` byte-for-byte."""
+    if coordinate_book == "psalms":
+        from thorlaks_psalms import heading
+        number, _ = heading(text)
+        if number is None or not 1 <= number <= 150:
+            raise ValueError(f"Psalms requires a printed heading or a ruled sequence: {text}")
+        return number, 1
+    if coordinate_book != "1chronicles":
+        return chapter + 1, 1
+    values = {"I": 1, "V": 5, "X": 10, "L": 50}
+    tokens = re.findall(r"\b[IVXL]{1,7}\b", text)
+    if len(tokens) != 1:
+        raise ValueError("1 Chronicles heading needs one explicit printed roman numeral: " + text)
+    token = tokens[0]
+    printed = sum(-values[c] if i + 1 < len(token) and values[c] < values[token[i + 1]] else values[c]
+                  for i, c in enumerate(token))
+    if not 1 <= printed <= 30:
+        raise ValueError("1 Chronicles printed chapter outside I-XXX: " + text)
+    return (printed if printed < 5 else printed - 1), (24 if printed == 5 else 1)
+
+
+def habakkuk_kjv(verses, chapters):
+    """Re-address a Habakkuk stitch from PRINTED to KJV coordinates.
+
+    The 1644 print has FOUR Habakkuk chapters, the KJV three (dz2
+    V2_RULING_LIST v2p229 row; content check dz212 on v2p229: printed III 1
+    = KJV 2:5 «because he transgresseth by wine ... a proud man», printed
+    III 11 = KJV 2:15 «Woe unto him that giveth his neighbour drink»).
+    Printed I-II = KJV 1-2:4 unchanged, printed III n = KJV 2:(n+4),
+    printed IV = KJV 3 with its own verse numbers. The walk itself stays on
+    the printed numerals; only the addresses change, after the walk."""
+    def kjv(ch, v):
+        if ch == 3:
+            return 2, v + 4
+        if ch == 4:
+            return 3, v
+        return ch, v
+    for x in verses:
+        x[0], x[1] = kjv(x[0], x[1])
+    out = []
+    for n, ch, t in chapters:
+        k = kjv(ch, 1)[0]
+        out.append((n, k, "%s [printed %s = KJV %d:%d]" % (t, {3: "III", 4: "IV"}.get(ch, ch), k, kjv(ch, 1)[1])))
+    note = ["Habakkuk: printed chapters re-addressed to KJV (printed III n = KJV 2:n+4, printed IV = KJV 3; dz2 ruling)"]
+    return verses, out, note
+
+
+def stitch(lines, chapter, verse, numerals=None, coordinate_book=None, *, ordered=None, substitution=None, routed_numerals=()):
     """Walk crops in order; cut at expected numerals; return verses + findings."""
     numerals = numerals or {}
     verses = []          # [chapter, verse, [tokens], first_line, last_line]
@@ -277,7 +357,7 @@ def stitch(lines, chapter, verse, numerals=None):
     def open_verse(ch, v, n):
         verses.append([ch, v, [], n, n])
 
-    for n, t in _segments(lines):
+    for n, t, boundary in _segments(lines, ordered):
         if not t or is_missing_report(t):
             continue
         # ⚠ `and not CHAP_HINT` so a crop bracketed `[chapter heading, not body
@@ -298,10 +378,15 @@ def stitch(lines, chapter, verse, numerals=None):
             findings.append("line%02d running head, contributed NO text: %s"
                             % (n, t[:70]))
             continue
+        if _CATCHWORD_TAG.match(t):
+            findings.append("line%02d non-text crop: %s" % (n, t))
+            continue
         if NONTEXT.match(t):
-            if CHAP_HINT.search(t) or ROMAN_ONLY.match(t):
-                chapter += 1
-                expect = 1
+            if (CHAP_HINT.search(t) and not BLANK_SLIVERS.fullmatch(t)) or ROMAN_ONLY.match(t):
+                opened, next_verse = coordinate_heading(t, chapter, coordinate_book)
+                if coordinate_book == "psalms" and opened == chapter and chapters:
+                    continue
+                chapter, expect = opened, next_verse
                 chapters.append((n, chapter, t))
                 cur = None
                 after_break = True
@@ -311,20 +396,51 @@ def stitch(lines, chapter, verse, numerals=None):
             continue
         # a bare roman numeral line that the reader did not bracket
         if ROMAN_ONLY.match(t):
-            chapter += 1
-            expect = 1
+            chapter, expect = coordinate_heading(t, chapter, coordinate_book)
             chapters.append((n, chapter, t))
             cur = None
             after_break = True
             unnumbered_ok = True
             continue
+        if boundary is not None and not (cur and cur[0] == chapter and cur[1] == boundary):
+            open_verse(chapter, boundary, n)
+            cur = verses[-1]
+            expect = boundary + 1
+            after_break = False
         toks = t.split()
-        fallback = [x for x in numerals.get(n, []) if x[0] == expect]
+        if substitution and n == substitution.line:
+            if expect != substitution.address or not re.fullmatch(
+                    r"%d\.?" % substitution.printed, toks[0]):
+                raise ValueError("ruled substitution has the wrong verse context at line%02d" % n)
+            open_verse(chapter, expect, n)
+            cur = verses[-1]
+            expect += 1
+            unnumbered_ok = after_break = False
+            toks.pop(0)
+            findings.append(substitution.finding)
+        fallback = [x for x in numerals.get(n, [])
+                    if x[0] == expect and (n, x[0]) not in routed_numerals]
         if fallback and re.search(r"(?<!\d)%d(?!\d)" % expect, t):
             fallback = []        # the numeral IS inline; the walk below cuts on it
         queue = list(toks)
         while queue:
             tok = queue.pop(0)
+            # ⚠ A NUMERAL READ AS «N.+» / «N+» MUST NOT OPEN ITS VERSE WITH
+            # THE CROSS (Joshua 13:11 «11 + Þ'», 18:28 «28 + Zela/», Fable
+            # s13a O-3, owner yes 2026-11-05). GLUESPLIT below split the
+            # numeral from its stop+cross and queued «+» as the first body
+            # token. Consume the stop+cross only when the walk would ACCEPT
+            # the numeral (expected, one-hole resync, unnumbered jump); every
+            # other cross is left as read. Control: HEXAPLA_NO_CROSSNUM=1.
+            cross = re.fullmatch(r"(\d{1,3})\.?\+", tok)
+            if cross and os.environ.get("HEXAPLA_NO_CROSSNUM") != "1":
+                cn = int(cross.group(1))
+                if (cn == expect
+                        or (cn == expect + 1 and cur is not None
+                            and os.environ.get("HEXAPLA_NO_HOLE") != "1")
+                        or (unnumbered_ok and expect < cn <= expect + 2
+                            and os.environ.get("HEXAPLA_NO_UNNUMBERED") != "1")):
+                    tok = cross.group(1)
             # ⚠ A NUMERAL GLUED TO ITS NEIGHBOURS IS STILL A NUMERAL (luke_kit3
             # p69, 2026-09-22). The branches below know «14», «ncur.10» and
             # «14Og», but not «Lifnade.14Og» (glued on BOTH sides, read B
@@ -355,10 +471,10 @@ def stitch(lines, chapter, verse, numerals=None):
                             and os.environ.get("HEXAPLA_NO_UNNUMBERED") != "1")):
                     queue[:0] = [x for x in gs.groups() if x]
                     continue
-            if after_break and not re.match(r"^1\.?$", tok):
-                open_verse(chapter, 1, n)
+            if after_break and not re.match(r"^%d\.?$" % expect, tok):
+                open_verse(chapter, expect, n)
                 cur = verses[-1]
-                expect = 2
+                expect += 1
                 after_break = False
             elif after_break:
                 after_break = False
@@ -464,6 +580,22 @@ def stitch(lines, chapter, verse, numerals=None):
             cur[2].append(tok)
             cur[4] = n
     return verses, findings, chapters
+
+
+def ruled_stitch_inputs(book, page, lines, table):
+    """Shared projection for the stitch and the driver's independent seed guard."""
+    rule = ruling(book, page)
+    if not rule:
+        return table, {}, []
+    flat = [(n, v, w) for n, values in table.items() for v, w, _ in values]
+    rule.validate(flat, lines)
+    stream, table, findings = rule.stitch_inputs(lines, table)
+    # The moved numeral is already inline in its own segment. A preceding
+    # segment at the same anchor must not claim its table fallback.
+    routed_numerals = {(r.before, r.numeral) for r in rule.routes if r.numeral is not None}
+    options = dict(ordered=stream, substitution=rule.substitution,
+                   routed_numerals=routed_numerals)
+    return table, options, findings
 
 
 def _case(name, lines, chapter, first_verse, env, want, unwanted=()):
@@ -641,14 +773,74 @@ def main():
                     help="which independent crop read to stitch: A reads "
                          "_CROP_READ_CHUNK*, B reads _CROP_READB_CHUNK* "
                          "(the two reads use OFFSET chunk boundaries)")
+    ap.add_argument("--coordinate-book", default=None, choices=["1chronicles", "2chronicles", "habakkuk"],
+                    help="file printed chapter headings by KJV coordinates "
+                         "(1 Chronicles: printed V = KJV 4:24-43, VI-XXX = KJV 5-29)")
+    ap.add_argument("--ruled-book", help="actual book when --book is a file prefix")
+    ap.add_argument("--psalms", action="store_true", help="use 1644 Psalms structure for staged reads")
+    ap.add_argument("--psalms-l2", action="store_true", help="mark the stitched read as merge-blocked")
+    ap.add_argument("--psalms-l2-resolution", type=Path, help="K439 resolution for the separate post-look stitch")
+    ap.add_argument("--require-psalms-main-settled", metavar="SHA256",
+                    help="require a complete main L2 ruling bound to this source digest")
     ap.add_argument("--out", required=True)
     g = ap.parse_args()
     kit = g.kit or "%s_kit2" % g.book.lower()
 
-    files, lines, appendix = load_chunks(g.book, g.page, g.series)
-    coverage(lines, g.book, g.page, kit)
-    table, unparsed = numeral_table(appendix["NUMERALS"])
-    verses, findings, chapters = stitch(lines, g.chapter, g.first_verse, table)
+    psalms = g.psalms or g.book.lower() == "psalms"
+    if (g.psalms_l2 or g.psalms_l2_resolution) and not psalms:
+        ap.error("L2 is only for Psalms")
+    if g.require_psalms_main_settled and (not psalms or g.psalms_l2 or g.psalms_l2_resolution):
+        ap.error("main-settled requires a normal Psalms stitch")
+    paths = None
+    if psalms:
+        import thorlaks_psalms as ps
+        data = Path(DATA)
+        page = int(g.page.lstrip("p"))
+        kit = g.kit or ps.KIT
+        paths = ps.staged_files(data, page, g.series)
+    files, lines, appendix = load_chunks(g.book, g.page, g.series, paths=paths)
+    main_pieces = []
+    if psalms:
+        resolution = None
+        if g.psalms_l2_resolution:
+            import json
+            resolution = json.loads(g.psalms_l2_resolution.read_text(encoding="utf-8"))
+            if resolution["page"] != page:
+                ap.error("L2 resolution belongs to another page")
+        raw, pages = ps.corpus(data, normalize=os.environ.get("HEXAPLA_TEST_NO_R11") != "1",
+                               resolution=resolution,
+                               main_settled_page=None if g.psalms_l2 or resolution else page,
+                               main_settled_sha256=g.require_psalms_main_settled)
+        main_pieces = [piece for pieces, rule in pages[page][3].values() if rule == ps.MAIN_SETTLED
+                       for piece in pieces[g.series]]
+        if g.require_psalms_main_settled and not main_pieces:
+            ap.error("HELD: complete, source-verified main L2 ruling required")
+        records, _ = ps.opening_records(raw, pages)
+        ordered, structural = ps.prepared_stitch(raw, pages, records, page, g.series)
+        np = raw[g.series][page]
+        table = {}
+        for n, v, h, w in np["nums"]:
+            if n not in pages[page][2] or page == 559 and n == 1:
+                table.setdefault(n, []).append((v, w, h))
+        _, unparsed = numeral_table(appendix["NUMERALS"])
+        verses, findings, chapters = stitch(lines, g.chapter, g.first_verse, table, "psalms", ordered=ordered)
+        findings += structural
+        if g.psalms_l2 or resolution:
+            findings.append(ps.L2_QUARANTINE)
+        if (page, g.series) == ps.F1[:2]:
+            appendix["NUMERALS"] = [re.sub(r"^(line82\s*\|)\s*2\s*(\|)", r"\1 VOID_F1 \2", row)
+                                    for row in appendix["NUMERALS"]]
+    else:
+        coverage(lines, g.book, g.page, kit)
+        table, unparsed = numeral_table(appendix["NUMERALS"])
+        table, options, ruled_findings = ruled_stitch_inputs(
+            g.ruled_book or g.book, g.page, lines, table)
+        verses, findings, chapters = stitch(
+            lines, g.chapter, g.first_verse, table, g.coordinate_book, **options)
+        findings += ruled_findings
+        if g.coordinate_book == "habakkuk":  # dz212: printed III/IV -> KJV 2:5-20 / 3
+            verses, chapters, coord_note = habakkuk_kjv(verses, chapters)
+            findings += coord_note
     for raw in unparsed:
         # ⛔ Loud on purpose: this row names a verse boundary the stitch could
         # not use. Silence here mis-addresses every verse after it.
@@ -668,15 +860,25 @@ def main():
     body.append(u"## VERSES")
     body.append(u"")
     last_ch = None
+    # Keep the source's slash spacing within main-ruled pieces. The ordinary
+    # renderer still joins slash tokens to the preceding text elsewhere.
+    slash_pattern = r"(\s+/)"
+    if main_pieces:
+        phrases = "|".join(map(re.escape, main_pieces))
+        slash_pattern = rf"(?<!\S)(?:{phrases})(?!\S)|{slash_pattern}"
+    rendered = []
     for ch, v, toks, a, b in [x[:5] for x in verses]:
         if ch != last_ch:
             body.append(u"## Cap. %d" % ch)
             body.append(u"")
             last_ch = ch
         text = u" ".join(toks)
-        text = re.sub(r"\s+/", "/", text)
+        text = re.sub(slash_pattern, lambda match: "/" if match[1] else match[0], text)
+        rendered.append(text)
         addr = u"line%02d" % a if a == b else u"line%02d-%02d" % (a, b)
         body.append(u"%d %s — %s" % (v, text, addr))
+    if any(not any(piece in text for text in rendered) for piece in main_pieces):
+        ap.error("HELD: a main-settled L2 piece did not survive verse rendering verbatim")
     body.append(u"")
     body.append(u"## FINDINGS")
     body.append(u"")

@@ -114,6 +114,9 @@ import re
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+from thorlaks_merge_page import is_v2_part, validate_part
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 REPO = Path(__file__).resolve().parent.parent
 DATA = Path("C:/Projects/Hexapla-releases")
@@ -166,6 +169,46 @@ def _grid_for(bk):
 # the pinned number the tool SHOUTS a contradiction rather than passing. An
 # entry is written only after the page has been read; the note says where.
 KNOWN_DIVERGENCE = {
+    ("Job", 38): (38, "printed XXXVIII stops at 38 (KJV 38:1-36, 37a, 37b+38); KJV 38:39-41 are printed as XXXIX:1-3 and printed XXXIX:4-10 = KJV 39:1-7 (idx 482 line39-41, heading line40, reads A+B, W1 W2 W3; _work/_scratch/s18z8/q/D482_out/lean_p482/DIVERGENCE.md)"),
+    ("Job", 39): (38, "printed XXXIX runs to 38: KJV 38:39-41 = XXXIX:1-3, KJV 39:1-30 = XXXIX:4-33, KJV 40:1-5 = XXXIX:34-38; the XL heading follows (idx 483 line32, reads A+B, W1 W2 W3; _work/_scratch/s18z8/q/D483_out/lean_p483/DIVERGENCE.md)"),
+    ("Job", 40): (19, "printed XL = KJV 40:6-24 one for one (offset 5), 19 verses; the second printed 8 is filed by position as 9 (KJV 40:14); the XLI heading follows (idx 483 line54, reads A+B; _work/_scratch/s18z8/q/D483_out/lean_p483/DIVERGENCE.md)"),
+    ("Psalms", 3): (9, 'printed III has 9 numbered rows: the title (Psalmur Dauids/ ... Absalom.) is its own unnumbered verse, row 1 (conventions psalm-title row (a)); printed 2 = KJV 3:1 ... printed 9 = KJV 3:8 (idx 489 line69-95, reads A+B; Printed titles list: unnumbered own verse, carries 2: no; _work/_scratch/dz9/ret9/D489_out/lean_p489/DIVERGENCE.md)'),
+    ("Psalms", 4): (9, 'printed IV has 9 numbered rows: row 1 = the title head and row 2 = title tail + KJV 4:1 (conventions psalm-title row (d); idx 489 foot), printed 3-9 = KJV 4:2-8 one for one (idx 490 line03-23); idx 490 line01-02 `Thad er/ Thier Maktar Men/ ...` is the keyed gloss on Herrar, ruled to the apparatus (dz13); _work/_scratch/dz13/D490_out/lean_p490/DIVERGENCE.md)'),
+    ("Psalms", 5): (13, 'printed V carries its title as row 1 (conventions row 73): printed 1 = the KJV superscription (in KJV 5:1), printed 2-13 = KJV 5:1-12 one for one; 13 rows against KJV 12 (idx 490 line24-67, heading V line24, woodcut 5:2 line27 with the numeral 2 printed; reads A+B, numeral tables 2-13, W1 W2 W3; _work/_scratch/dz13/D490_out/lean_p490/DIVERGENCE.md)'),
+    ("Psalms", 6): (11, 'printed VI carries its title as row 1 (conventions row 73): printed 1 = the KJV superscription (in KJV 6:1), printed 2-11 = KJV 6:1-10 one for one; 11 rows against KJV 10 (idx 490 line68-99, heading VI line68, woodcut 6:2 line71 with NO numeral 2 printed, numerals 3-11 printed; reads A+B, W1 W2; _work/_scratch/dz13/D490_out/lean_p490/DIVERGENCE.md)'),
+    ("Psalms", 7): (18, 'printed VII has 18 rows: row 1 = the title (idx 490 line101R-103R, conventions row 73), row 2 = the woodcut opening (idx 491 line01, no numeral 2 seen by either read), printed 2-18 = KJV 7:1-17 one for one (idx 491); _work/_scratch/dz12/q/D491_out/lean_p491/DIVERGENCE.md)'),
+    ("Psalms", 8): (10, 'printed VIII = title row 1 + body 2-10 = KJV 8:1-9 (printed n = KJV n-1); 10 rows against KJV 9 (idx 491 line56R-line86R, heading VIII on the spanning crop line01 right piece (row 74), woodcut 8:2 line59; both reads; _work/_scratch/dz12/q/D491_out/lean_p491/DIVERGENCE.md)'),
+    ("Isaiah", 3): (27, "printed III runs to 27: printed 3:27 (So th/ sio Konur munu ...) = KJV 4:1; the IIII heading follows (idx v2p010 line39-42, reads A+B; _work/_scratch/dz23/q/Dv2p010_out/lean_v2p010/DIVERGENCE.md)"),
+    ("Isaiah", 4): (5, "printed IIII = KJV 4:2-6 one for one (offset 1), 5 verses; printed 4:1-4 on v2p010 line43-51, printed 4:5 on v2p011; the V heading follows (reads A+B; _work/_scratch/dz23/q/Dv2p010_out/lean_v2p010/DIVERGENCE.md)"),
+    ("Isaiah", 7): (33, "printed VII runs to 33: printed 1-25 = KJV 7:1-25 one for one, printed 26-33 = KJV 8:1-8; the VIII heading follows (v2p013 line43, reads A+B; 1584 witness divides the same way; _work/_scratch/dz23/q/Dv2p013_out/lean_v2p013/DIVERGENCE.md)"),
+    ("Isaiah", 8): (16, "printed VIII ends with printed 16 = KJV 9:1 (the IX heading follows at idx v2p014 line19); printed VIII 1 = KJV 8:9 (v2p013, woodcut, no numeral 1), offset +8 through printed 10, printed 11-15 re-cut KJV 8:19-22 (_work/_scratch/dz23/q/Dv2p014_out/lean_v2p014/DIVERGENCE.md)"),
+    ("Isaiah", 9): (20, "printed IX opens at KJV 9:2 (KJV 9:1 is printed as VIII:16), so printed n = KJV 9:n+1 and printed 20 = KJV 9:21; 20 printed numerals, nothing merged (idx v2p014 line19-52, reads A+B numeral tables 2-20, no numeral 1 under the woodcut; successor v2p015 opens X at KJV 10:1; _work/_scratch/dz23/q/Dv2p014_out/lean_v2p014/DIVERGENCE.md)"),
+    ("Isaiah", 13): (25, "printed XIII runs to 25: printed 13:4 = KJV 13:4a (ends Heidingiana.), printed 13:5 = KJV 13:4b+13:5 (opens DROTTIN Zebaoth byr eirn Her), printed 13:22 = KJV 13:22a, printed 13:23 = KJV 13:22b, printed 13:24-25 = KJV 14:1-2; the XIIII heading follows (idx v2p017 line01-45, reads A+B; 1584 witness divides the same way; _work/_scratch/dz23/q/Dv2p017_out/lean_v2p017/DIVERGENCE.md)"),
+    ("Isaiah", 14): (25, "printed XIIII opens at KJV 14:3 (KJV 14:1-2 close printed XIII): printed 14:n = KJV 14:(n+2), printed 25 = KJV 14:27; 25 printed numerals (v2p017 line45-53 XIIII heading, woodcut, 2-6; v2p018 line01-31 7-25, the XV heading at line32; reads A+B; _work/_scratch/dz23/q/Dv2p018_out/lean_v2p018/DIVERGENCE.md)"),
+    ("Isaiah", 15): (5, "printed XV = KJV 14:28-32 (the burden of Philistia), 5 printed numerals, whole on idx v2p018 (XV heading line32, woodcut line33, numerals 2-5, XVI heading line43; reads A+B; 1584 witness the same; _work/_scratch/dz23/q/Dv2p018_out/lean_v2p018/DIVERGENCE.md)"),
+    ("Isaiah", 43): (27, "printed XLIII runs to 27: printed 43:27 = KJV 43:27+43:28 (Thijner Forfedur hafa Syndgast ... thar fyrer tha hefe eg saurgad tha [HN]ofdingia [HN]elgedomsins ... z Israel ad [HN]aedungu = KJV 43:28 with no numeral 28); the XLIIII heading follows (idx v2p040 line16-18, numeral 27 line16, heading line18; reads A+B, W1 W2 W3 numerals agree, 0 disagreements; _work/_scratch/dz154/v2p040_digest.txt, dz154 2026-12-09)"),
+    ("Isaiah", 45): (27, "printed XLV runs to 27: printed 45:1-25 = KJV 45:1-25 one for one, printed 45:26 (ornate B, El er nidr beygdr / [HN]ebo er nidur fallen) = KJV 46:1, printed 45:27 (Ja thr [?]rasa z beygia sig) = KJV 46:2; the XLVI heading follows (idx v2p042 line27-31, numerals 26/27 reads A+B, heading reads A+B + page-render look P36; _work/_scratch/dz156/v2p042_digest.txt + look042/LOOK_receipt.md, dz156 2026-12-09)"),
+    ("Isaiah", 46): (9, "printed XLVI = KJV 46:3-11 one for one (offset 2), 9 verses: printed 46:1 (ornate initial, no numeral, [HN]eyred mier thier af [HN]wse Jacobs) = KJV 46:3, printed 46:9 (Eg kalla eirn a Fugl wr Austrino) = KJV 46:11; the XLVII heading follows and printed XLVII:1-2 = KJV 46:12-13, printed XLVII:3 (Stigdu nidur, v2p043) = KJV 47:1 (idx v2p042 line31-49, numerals 2-9 reads A+B, headings XLVI/XLVII reads A+B + look P36/N1; dz156 2026-12-09)"),
+    ("Isaiah", 47): (17, "printed XLVII = KJV 46:12-13 + 47:1-15 (offset 2), 17 verses: XLVII:1-2 on v2p042 (heading line49), XLVII:3 (v2p043 line01, 3 Stigdu nidur Jungfrw) = KJV 47:1, XLVII:17 (So eru thr thijner hondlunar men) = KJV 47:15; heading XLVIII follows at v2p043 line33 and XLVIII = KJV 48 one for one. Evidence _work/_scratch/dz157/v2p043_DIVERGENCE.md (dz157, 2026-12-09)"),
+    ("Isaiah", 50): (10, "printed L runs to 10: printed 50:10 (ornate H, Vor er thar a medal ydar) = KJV 50:10+50:11 (Siaid/ Thier aller sem Ellden vppkueiked ... munud thier liggia, no numeral 11); v2p046 opens KJV 51:1 [HN]eyred (idx v2p045 line47-51, numerals 8-10 reads A+B, look P31/P34/F01/N1; _work/_scratch/dz159/v2p045_DIVERGENCE.md)"),
+    ("Isaiah", 52): (12, "printed LII runs to 12: printed 52:1-12 = KJV 52:1-12 one for one; KJV 52:13-15 open printed LIII (heading LIII at v2p047 line25, reads A+B). Evidence _work/_scratch/dz161/v2p047_DIVERGENCE.md (dz161, 2026-12-09)"),
+    ("Isaiah", 53): (15, "printed LIII = KJV 52:13-15 + 53:1-12 (offset 3), 15 verses expected: LIII:1 (ornate initial, JA thu minn thion mun forsialega breyta) = KJV 52:13, LIII:4 (En huor trwer vorre Predikan) = KJV 53:1, LIII:13 = KJV 53:10 (v2p047 foot); LIII:14-15 on v2p048, verified when it is ruled. Evidence _work/_scratch/dz161/v2p047_DIVERGENCE.md (dz161, 2026-12-09)"),
+    ("Isaiah", 56): (13, "printed LVI runs to 13: printed 56:1-12 = KJV 56:1-12 one for one, printed 56:13 (ornate initial, [HN]n sa hin Riett[?]erduge han fortynest ... huilast j synu Suefnhwsuin) = KJV 57:1+57:2 (no numeral 14); the LVII heading follows and printed LVII:1 (ornate initial, G thier komid hingad) = KJV 57:3 (offset 2) (idx v2p049 line45-49, numerals 2-13 reads A+B, W numerals 0 disagreements, heading LVII reads A+B; dz163 look049; _work/_scratch/dz163/v2p049_digest.txt, dz163 2026-12-09)"),
+    ("Isaiah", 57): (19, "printed LVII runs to 19: printed 57:1-19 = KJV 57:3-21 (offset 2, since printed 56:13 = KJV 57:1+2); printed 57:19 ([HN]iner Ogudlegu hafa onguan frid/ seiger min Gud.) = KJV 57:21; the LVIII heading follows and printed LVIII:1-10 = KJV 58:1-10 one for one (idx v2p050 line01-31, numerals 4-19 reads A+B, W numerals 0 disagreements, heading LVIII reads A+B; dz164 look050; _work/_scratch/dz164/v2p050_digest.txt, dz164 2026-12-09)"),
+    ("Isaiah", 65): (24, "printed LXV runs to 24: printed 65:1-23 = KJV 65:1-23 one for one, printed 65:24 (Og thad skal skie/ ad fyrr en thr kalla ... vil eg heyra.) = KJV 65:24+65:25 (Vlfuren z Lambid ... seiger DROTTIN., no numeral 25); the LXVI heading follows and printed LXVI:1-12 = KJV 66:1-12 one for one (idx v2p056 line21-line25, numerals 16-24 reads A+B, W numerals 0 disagreements, heading LXVI reads A+B; dz173 look056; _work/_scratch/dz173/v2p056_digest.txt, dz173 2026-12-09)"),
+    ("Jeremiah", 1): (22, "printed I runs to 22: printed I:1-19 = KJV 1:1-19, printed I:20-22 = KJV 2:1-3; the II heading follows (idx v2p059 line48, reads A+B; printed II:1-3 = KJV 2:4-6, offset 3, successor v2p060 printed 4 = KJV 2:7; _work/_scratch/dz24/q/Dv2p059_out/lean_v2p059/DIVERGENCE.md)"),
+    ("Jeremiah", 2): (39, "printed II:1-34 = KJV 2:4-37; printed II:35-39 = KJV 3:1-5 (clause recuts at 34/35 and 37/38 are findings); III follows (v2p059-v2p061 reads A+B; K459 audit _work/_scratch/dz26/q/K459_out/VERDICT.tsv)"),
+    ("Jeremiah", 3): (20, "printed III:1-20 = KJV 3:6-25 (III:1 'j tijd Kongsins Josia' = KJV 3:6); IIII opens at KJV 4:1 (v2p061-v2p062 reads A+B; K459 audit _work/_scratch/dz26/q/K459_out/VERDICT.tsv)"),
+    ("Jeremiah", 7): (36, "printed VII:1-32 = KJV 7:1-32, printed VII:33 = KJV 7:33+7:34, printed VII:34-36 = KJV 8:1-3; printed VIII:1-19 = KJV 8:4-22 (VIII:10 = 8:13 + the opening question of 8:14); IX resumes KJV (v2p066-v2p067 reads A+B; K460 _work/_scratch/dz26/k460/tree/drafts/v2p067/out/DIVERGENCE.md)"),
+    ("Jeremiah", 8): (19, "printed VII:1-32 = KJV 7:1-32, printed VII:33 = KJV 7:33+7:34, printed VII:34-36 = KJV 8:1-3; printed VIII:1-19 = KJV 8:4-22 (VIII:10 = 8:13 + the opening question of 8:14); IX resumes KJV (v2p066-v2p067 reads A+B; K460 _work/_scratch/dz26/k460/tree/drafts/v2p067/out/DIVERGENCE.md)"),
+    ("Jeremiah", 20): (17, 'printed XX runs to 17: printed XX:1-14 = KJV 20:1-14, printed XX:15 = KJV 20:15+20:16 (Sa hinn same Madur = KJV 16, no numeral printed), printed XX:16-17 = KJV 20:17-18; the XXI heading follows (v2p077-v2p078 reads A+B, both «numerals run 12-17 with no hole»; _work/_scratch/dz39/PLAN.md)'),
+    ("Ezekiel", 2): (19, "printed II runs to 19: printed II:1-10 = KJV 2:1-10, printed II:11-19 = KJV 3:1-9 (II:11 'Et þu þad sem fyrer þier er/ sem er þetta Brieß' = KJV 3:1, II:19 'so hardt sem eirn Adamas' = KJV 3:9); the III heading follows (idx v2p121 line43, reads A+B numeral runs 11-19 with no hole); printed III:1 = KJV 3:10 (III:1-5 = KJV 3:10-14 on v2p121; dz56 Opus main, _work/_scratch/dz56/PLAN.md)"),
+    ("Ezekiel", 3): (18, "printed III runs to 18: printed III:1-18 = KJV 3:10-27 (printed II already holds KJV 3:1-9); III:1-5 on v2p121, III:5 tail + III:6-18 on v2p122 (III:6 'hia Vatnenu Chebar' = KJV 3:15, III:18 'huor hñ heyrer/ sa heyre þad' = KJV 3:27); the IV heading follows on v2p122 and IV:1 'Tak þu eirn Tigulstein' = KJV 4:1 (dz57 Opus main, _work/_scratch/dz57/PLAN.md)"),
+    ("Ezekiel", 13): (22, "printed XIII runs to 22: the page-render look finds NO numeral between 13:20 'hughreysted.' and 'Og eg vil j sundur ryßa ydar Kodda' (high), so printed XIII:20 = KJV 13:20-21 (pillows + kerchiefs), XIII:21 'hrelldud [HN]iortun Riettferdugra' = KJV 13:22, XIII:22 'ecke meir Predika ... onytsamlega Lærdoma' = KJV 13:23; XIII:1-19 = KJV 13:1-19 verse by verse; the XIIII heading follows on v2p130 and XIIII:1 = KJV 14:1 (dz68 ruling, dz69 pin, Opus main, _work/_scratch/dz68/PLAN.md + dz69/PLAN.md)"),
+    ("Ezekiel", 20): (44, "printed XX runs to 44: the XXI heading follows XX:44 'seiger DROTTEN DROTTEN.' on v2p138, and printed XXI:1 'Ord DROTTINs skiede til mijn' = KJV 20:45, XXI:2 'Set thu thitt Andlit a mote Sudrenu' = KJV 20:46a, XXI:3 = KJV 20:46b-47, XXI:4 'Og allt Holld skal thad sia' = KJV 20:48 (Luther division, KJV 20:45-49 = XXI:1-5); XX:1-44 = KJV 20:1-44 verse by verse (dz80 ruling + pin, Opus main, _work/_scratch/dz79/PLAN.md + dz80/PLAN.md)"),
+    ("Ezekiel", 21): (38, "printed XXI runs to 38: printed XXI:1-5 = KJV 20:45-49 (Luther division, see Ezekiel 20), XXI:6-24 = KJV 21:1-19a (XXI:6 'Og Ord DROTTins skiede til myn' = KJV 21:1, XXI:17 'Kalla haatt z Aep' = KJV 21:12), XXI:25 'Og set eitt Merke fram fyrer a Veigen' = KJV 21:19b (the print splits KJV 21:19), XXI:26-38 = KJV 21:20-32 (XXI:36 'Og tho ad Suerded slijdrest' = KJV 21:30, XXI:38 'Thu skallt vera Ellds matr' = KJV 21:32); the XXII heading follows on v2p140, both reads (dz82 pin, Opus main, _work/_scratch/dz82/PLAN.md)"),
+    ("Amos", 1): (18, "printed I runs to 18: printed I:1-15 = KJV 1:1-15, printed I:16-18 (Moab) = KJV 2:1-3 (read A NUMERALS line42 17, line44 18; reads A+B); the II heading follows on v2p211 and printed II:1 'So seiger DROTTIn ... Juda Synda' = KJV 2:4 (dz185 rule-apply gate COUNT 18/15, _work/_scratch/dz185/PLAN.md + D211/rule_apply.txt; pinned dz186 2026-12-09)"),
+    ("Amos", 2): (13, "printed II = KJV 2:4-16 one for one (offset 3), 13 verses: II:1-2 on v2p211 foot, II:3-13 on v2p212 (II:3 'So seiger DROTTIn/ Sokum priggia z fiogra Synda Israels' = KJV 2:6, II:13 'Og sa s~ er Kallmensku mestr ... seiger DROTTIn.' = KJV 2:16); the III heading follows on v2p212 (K478 draft _work/_scratch/dz182/q/K478_out/frozen/D/_work/amos_v2p212_CANDIDATE.md; verified again when v2p212 is ruled; pinned dz186 2026-12-09)"),
     ("Mark", 3): (36, "chapter genuinely carries 36 printed numerals; "
                       "unaffected by the v34 restoration "
                       "— mark_verse_count_divergences_2026-09-07.md"),
@@ -184,6 +227,22 @@ KNOWN_DIVERGENCE = {
     # BY POSITION as 10:18 with a [printed «17»] marker, so the chapter has 32 verses and no hole.
     ("Genesis", 49): (32, "print 29 = KJV 29+30, 30 = 31a, 31 = 31b+32, 32 = 33 (genesis_kit1 p62, both reads) - recorded as printed"),
     ("Hebrews", 9): (27, "no printed 28 or 29 - KJV 28 joined onto v27 (idx 219, three looks; s45 MAIN_RULING_O4_HEB9.md)"),
+    # Fable s80 ruling § 2 F3 (num_common/s80_p131_p134): a MID-CHAPTER unnumbered verse; the 3rd element is the hole.
+    # Numbers 4 (Fable s84 ruling § 2 F1, num_common/s83_p135_p138): two holes, 4:5 and 4:26.
+    ("Numbers", 1): (53, "KJV 1:41 printed unnumbered, running on inside v40 (idx 132 line08-09, reads A+B; "
+                         "W1/W2 tables 40 then 42)", [41]),
+    # s104 (s104_p181/RULING.md): reads A+B table 3 then 5; W1, W2, W3 each opened line42, NOT PRINTED. Count 31 assumes no other hole in 12-32.
+    ("Deuteronomy", 11): (31, "KJV 11:4 printed unnumbered, running on inside v3 (idx 181 line42, reads A+B; W1/W2/W3 no numeral 4 seen)", [4]),
+    # s16s (2026-11-14, deu_common/lean_p230/RULING.md H12): Judges 2 complete with p230 - one printed hole.
+    ("Judges", 2): (22, "KJV 2:2 printed unnumbered, running on inside v1 (idx 230 line19-24, reads A+B each checked every L/R crop, first numeral after the II heading is 3; s16s p230 ruling, precedent Numbers 18:32 s92 / Deuteronomy 11:4 s104)", [2]),
+    ("Numbers", 4): (47, "KJV 4:5 and 4:26 printed unnumbered, running on inside v4 / v25 (idx 134 line50-53; idx 135 line35-37, reads A+B; W1/W2 no numeral 26 seen)", [5, 26]),
+    # dz203 (2026-12-09, dz203/v2p223_header.txt): Micah 4 read whole on one page.
+    ("Micah", 4): (14, "printed IIII runs to 14: printed 4:1-13 = KJV 4:1-13 one for one, printed 4:14 (En~ thu Stryds kuina/ ... Kin~beinen~ med Kieppum.) = KJV 5:1; the V heading follows (idx v2p223 heading IIII line08, V line39; reads A+B numeral tables 2-14, no numeral 1 under the woodcut; look223 P14; Luther numbering, printed V then opens at KJV 5:2)"),
+    ("Micah", 5): (14, "printed V runs to 14: printed 5:1-14 = KJV 5:2-15 (Luther numbering; printed 4:14 = KJV 5:1); the VI heading follows on idx v2p224 line15 (reads A+B numeral tables 6-14, look224 SEAM04 line14 `ia hlyda.` alone, heading VI both reads)"),
+    # dz237 (2026-12-10, dz234 PLAN Next 4): three audit flags read off the page, both reads see the extra numeral.
+    ("1 Samuel", 3): (22, "printed III runs to 22: printed III:1-21 = KJV 3:1-21, printed III:22 'Og Samuel hoof vpp ad predika fyrer ollum Israel.' = KJV 4:1a; the IIII heading follows and printed IIII:1 (ornate initial, Israels Lydur foor wt j moot theim Philisteis) = KJV 4:1b (idx 260 line10 numeral 22, NUMERALS tables reads A+B; _parts/1samuel_p260.md; dz237 2026-12-10)"),
+    ("1 Samuel", 20): (43, "printed XX runs to 43: printed XX:1-42 = KJV 20:1-42a, printed XX:43 'Og Jonathan tok sig vpp/ og kom j Borgena.' = KJV 20:42b (Luther division); the XXI heading follows and printed XXI:1 (Dauid kom til Nobe) = KJV 21:1 (idx 277 line43 numeral 43, NUMERALS tables reads A+B; _parts/1samuel_p277.md; dz237 2026-12-10)"),
+    ("1 Kings", 22): (54, "printed XXII runs to 54: printed 22:44 'Tho took han ecke burt thaer Haeder' = KJV 22:43b (numeral 44 at idx 342 line53, reads A+B), so printed 22:n = KJV 22:n-1 from 45 on; printed 52-54 = KJV 22:51-53 on idx 344 (numeral 53 line06, 54 line09, reads A+B; the part marks 52 unnumbered while both NUMERALS tables list 52 at line04 - the count is 54 either way); 2 Kings follows on idx 344 (_parts/1kings_p342.md, 1kings_p344.md; dz237 2026-12-10)"),
 }
 
 
@@ -273,6 +332,15 @@ def kjv_grid(book):
 def check(path, book):
     txt = path.read_text(encoding="utf-8")
     lines = txt.split("\n")
+    if is_v2_part(path.name):
+        try:
+            validate_part(path)
+        except ValueError as exc:
+            print(f"⛔ {exc}")
+            return ["invalid Volume 2 ownership"]
+    elif re.search(r"(?m)^(?:# .* - |\*\*SCOPE: .*?idx )v2p[0-9]", txt):
+        print(f"⛔ {path.name}: Volume 2 ownership under a non-Volume-2 filename")
+        return ["mixed page namespaces"]
     problems = []
     pinned = []
 
@@ -350,12 +418,6 @@ def check(path, book):
         note = []
         if dup:
             note.append(f"DUPES {dup} (page-boundary split?)")
-        _pin0 = KNOWN_DIVERGENCE.get((bk, c))
-        # a pinned entry may name its printed hole as a 3rd element; ONLY that
-        # exact gap list is excused (any other gap still reports)
-        if gaps and not (_pin0 and len(_pin0) > 2 and gaps == list(_pin0[2])
-                         and len(vs) == _pin0[0]):
-            note.append(f"GAPS {gaps}")
         # ⛔ A chapter may only be called "partial" if it sits at the EDGE of
         # this file. Treating any short chapter as partial is what nearly hid
         # Matthew 1:25 (merged into v24) on 2026-09-06: the chapter reported
@@ -373,8 +435,25 @@ def check(path, book):
         # "chunk boundary" pass — exactly the masking this rule exists to stop.
         same = [ch for (b2, ch) in verses if b2 == bk]
         first, last = min(same), max(same)
-        partial = (c == first and lo > 1) or (c == last and exp and hi < exp)
+        # dz161: a pinned chapter's printed count is the target for the END test (printed Isaiah LIII = 15 vs
+        # KJV 12 breaks off at LIII:13 on v2p047: hi 13 < 15 is a page-foot tail, not a count contradiction).
+        _tgt = KNOWN_DIVERGENCE[(bk, c)][0] if (bk, c) in KNOWN_DIVERGENCE else exp
+        partial = (c == first and lo > 1) or (c == last and _tgt and hi < _tgt)
         edge = partial
+        _pin0 = KNOWN_DIVERGENCE.get((bk, c))
+        # a pinned entry may name its printed hole as a 3rd element; ONLY that
+        # exact gap list is excused (any other gap still reports). On a PARTIAL
+        # chapter the count cannot be checked, so the exact hole list alone
+        # decides (Fable s80 F3: Numbers 1:41 sits in a part holding 1:36-54).
+        # HEXAPLA_NO_PINHOLES=1 = the old count-only rule (known-bad control).
+        # Fable s84 F1: on a PARTIAL chapter only the pin's holes INSIDE the part's range [lo, hi] decide (a part
+        # holding a slice of Numbers 4 sees one of its two holes); on a complete chapter the exact list, as before.
+        _h = list(_pin0[2]) if (_pin0 and len(_pin0) > 2) else []
+        _holes_ok = bool(_h) and ((gaps == _h and len(vs) == _pin0[0])
+                                  or (partial and os.environ.get("HEXAPLA_NO_PINHOLES") != "1"
+                                      and gaps == [h for h in _h if lo <= h <= hi]))
+        if gaps and not _holes_ok:
+            note.append(f"GAPS {gaps}")
         # A divergence read off the page and recorded is not a gap. ⚠ The
         # pinned count must still MATCH: if it does not, the record and the
         # file disagree and that contradiction is louder than the original
@@ -758,8 +837,9 @@ def main():
         if not a.book:
             print("give --book or --file"); sys.exit(2)
         stem = _norm(a.book)
-        files = sorted(p for p in (DATA / "research/_parts").glob("*_p*.md")
-                       if _norm(p.stem.split("_p")[0]) == stem)
+        parts = DATA / "research/_parts"
+        files = sorted(p for pattern in ("*_p*.md", "*_v2p*.md") for p in parts.glob(pattern)
+                       if _norm(re.split(r"_(?:v2)?p", p.stem, maxsplit=1)[0]) == stem)
         files = [f for f in files if ".bak" not in f.name]
     if not files:
         print(f"⛔ no part files found for {a.book or a.file} — that is a "
@@ -771,7 +851,7 @@ def main():
     allp = []
     per_file = []
     for f in files:
-        fallback = canonical(a.book) if a.book else canonical(f.stem.split("_p")[0])
+        fallback = canonical(a.book) if a.book else canonical(re.split(r"_(?:v2)?p", f.stem, maxsplit=1)[0])
         got = check(f, fallback)
         per_file.append((len(got), f.name))
         allp += got

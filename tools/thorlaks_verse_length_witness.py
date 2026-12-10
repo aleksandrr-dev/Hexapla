@@ -21,7 +21,7 @@ scored.
 
 Ratio = merged words / KJV words, on verses where the KJV has >= MIN_KJV
 words (short verses are noise). A verse is flagged LOW under FLOOR of the
-book's median ratio. `--verses` restricts the listing to a range but the
+book's median ratio. `--verses` restricts the listing and verdict to a range but the
 median is ALWAYS the whole book's, so the page is judged against its book.
 ⚠ ADDRESSES ARE PRINTED ADDRESSES. Where the print's numbering is pinned and
 page-verified as running behind the KJV (see PINNED_ALIGNMENT), a printed verse
@@ -35,6 +35,8 @@ fixture at the pinned printed numbering that must come back with NOTHING
 flagged; `HEXAPLA_NO_LENGTHWIT=1` disables the floor (fixture 1 must FAIL) and
 `HEXAPLA_NO_PINALIGN=1` disables the alignment table (fixture 2 must FAIL,
 reproducing the exact false LOW run and ABSENT row that motivated it).
+A final fixture keeps a short last verse LOW despite a following appendix;
+`HEXAPLA_OLD_TAILSWALLOW=1` restores the old tail swallowing and must fail it.
 """
 import argparse
 import io
@@ -79,9 +81,37 @@ NOTE_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)|\{[^}]*\}")
 # A printed verse covering two KJV verses is scored against their COMBINED
 # length, which is the only comparison that means anything.
 PINNED_ALIGNMENT = {
+    ("job", 39): lambda v: [(38, 38 + v)] if v <= 3 else [(39, v - 3)] if v <= 33 else [(40, v - 33)],  # printed XXXIX = KJV 38:39-41, 39:1-30, 40:1-5 (idx 482-483)
+    ("job", 40): lambda v: [(40, v + 5)],  # printed XL opens at KJV 40:6 (idx 483)
+    ("psalms", 3): lambda v: [] if v == 1 else [(3, v - 1)],  # p489: title = row 1, printed n = KJV 3:(n-1)
+    ("psalms", 4): lambda v: [] if v == 1 else [(4, v - 1)],  # p489: title head = row 1, row 2 = title tail + KJV 4:1
+    ("psalms", 5): lambda v: [] if v == 1 else [(5, v - 1)],  # p490: title = row 1, printed n = KJV 5:(n-1)
+    ("psalms", 6): lambda v: [] if v == 1 else [(6, v - 1)],  # p490: title = row 1, printed n = KJV 6:(n-1)
+    ("psalms", 7): lambda v: [] if v == 1 else [(7, v - 1)],  # p490: title = row 1 (p491 onward: check the opening)
+    ("psalms", 8): lambda v: [] if v == 1 else [(8, v - 1)],  # p491: title = row 1, printed n = KJV 8:(n-1)
+    ("psalms", 9): lambda v: [] if v == 1 else [(9, v - 1)],  # p491: title = row 1 (p492 onward: check the opening)
     # printed IX opens at KJV 9:2, so printed N = KJV N+1 throughout (49 v).
     ("mark", 9): lambda v: [(9, v + 1)],
     # KJV 9:1 is printed as v39 inside chapter VIII.
+    ("isaiah", 3): lambda v: [(4, 1)] if v == 27 else [(3, v)],
+    ("isaiah", 4): lambda v: [(4, v + 1)],
+    ("isaiah", 7): lambda v: [(7, v)] if v <= 25 else [(8, v - 25)],
+    ("isaiah", 8): lambda v: ([(8, v + 8)] if v <= 10 else [(8, 19), (8, 20)] if v == 11 else [(8, 21)] if v == 13
+                             else [(8, 22)] if v == 14 else [(9, 1)] if v == 16 else []),
+    ("isaiah", 9): lambda v: [(9, v + 1)],
+    ("isaiah", 13): lambda v: [(14, v - 23)] if v >= 24 else [] if v == 23 else [(13, v)],
+    ("isaiah", 14): lambda v: [(14, v + 2)],
+    ("isaiah", 15): lambda v: [(14, v + 27)],
+    ("isaiah", 16): lambda v: [(15, v)] if v <= 9 else [(16, v - 9)],
+    ("jeremiah", 1): lambda v: [(1, v)] if v <= 19 else [(2, v - 19)],
+    ("jeremiah", 2): lambda v: [(2, v + 3)] if v <= 34 else [(3, v - 34)],
+    ("jeremiah", 3): lambda v: [(3, v + 5)],
+    ("jeremiah", 7): lambda v: [(7, v)] if v <= 32 else ([(7, 33), (7, 34)] if v == 33 else [(8, v - 33)]),
+    ("jeremiah", 8): lambda v: [(8, v + 3)],
+    ("ezekiel", 2): lambda v: [(2, v)] if v <= 10 else [(3, v - 10)],  # dz56 v2p121: printed II:11-19 = KJV 3:1-9
+    ("ezekiel", 3): lambda v: [(3, v + 9)],  # dz56/dz57: printed III:1-18 = KJV 3:10-27 (confirmed on v2p122)
+    ("ezekiel", 13): lambda v: [(13, 20), (13, 21)] if v == 20 else [(13, v + 1)] if v >= 21 else [(13, v)],  # dz68/dz69 v2p130: printed XIII:20 = KJV 13:20-21, XIII:21-22 = KJV 13:22-23
+    ("ezekiel", 21): lambda v: [(20, 44 + v)] if v <= 5 else [(21, v - 5)] if v <= 24 else [] if v == 25 else [(21, v - 6)],  # dz80/dz82: printed XXI:1-5 = KJV 20:45-49, XXI:6-24 = KJV 21:1-19 (XXI:24 = 21:19a), XXI:25 = 21:19b (tagged EMPTY, the print splits KJV 21:19), XXI:26-38 = KJV 21:20-32
     ("mark", 8): lambda v: [(9, 1)] if v == 39 else [(8, v)],
     # printed 27 carries KJV 5:27 AND 5:28; from 28 on, printed N = KJV N+1.
     # The print stops at 42 (= KJV 5:43); the VI heading follows.
@@ -93,6 +123,17 @@ PINNED_ALIGNMENT = {
     # Leviticus 18 (Fable s69 ruling O-4, lev_common/s68_looks_owner): printed 25 carries KJV 18:25+26; printed 26 is
     # the tagged EMPTY slot (conventions row 22, the Mark 3:19 form) - kept in research, never renumbered.
     ("leviticus", 18): lambda v: [(18, 25), (18, 26)] if v == 25 else [] if v == 26 else [(18, v)],
+    # MID-CHAPTER unnumbered verses (Fable s80 ruling § 2 F3, num_common/s80_p131_p134): no numeral printed at the KJV
+    # verse's opening, its text runs on inside the previous printed verse (the s59 / Acts 4:37 rule, never cut).
+    # Numbers 1:41 inside v40 (idx 132 line08-09, reads A+B); 4:5 inside v4 (idx 134 line50-53, reads A+B).
+    ("numbers", 1): lambda v: [(1, 40), (1, 41)] if v == 40 else [(1, v)],
+    ("numbers", 4): lambda v: ([(4, 4), (4, 5)] if v == 4 else [(4, 25), (4, 26)] if v == 25 else [(4, v)]),  # s84 F1
+    # Exodus 15:27 printed unnumbered under the XVI heading before numeral 1 (idx 88, exodus_p88; thorlaks_exodus.md 16:1).
+    ("exodus", 16): lambda v: [(15, 27), (16, 1)] if v == 1 else [(16, v)],
+    # Micah, Luther numbering (dz203 v2p223 / dz204 v2p224; part_check + corpus_audit KNOWN_DIVERGENCE ("Micah", 4/5) at 14):
+    # printed IIII:14 = KJV 5:1, printed V:1-14 = KJV 5:2-15 (V heading v2p223 line39, VI heading v2p224 line15).
+    ("micah", 4): lambda v: [(5, 1)] if v == 14 else [(4, v)],
+    ("micah", 5): lambda v: [(5, v + 1)],
 }
 
 
@@ -155,6 +196,12 @@ def merged_book(path):
     with io.open(path, encoding="utf-8") as fh:
         for raw in fh:
             line = raw.rstrip("\n")
+            # Stop at the explicit appendix heading, not a generic rule: some
+            # chunk reports use --- in their preamble. Keep the old path as a
+            # known-bad control for the short final-verse fixture below.
+            if (os.environ.get("HEXAPLA_OLD_TAILSWALLOW") != "1"
+                    and line.startswith("# Appendix")):
+                break
             m = HEAD_RE.match(line)
             if m:
                 ch, v = int(m.group(2)), None
@@ -240,20 +287,25 @@ def run(book, path, rng):
         print("  ▶ pinned numbering applied to printed chapter(s) %s — addresses "
               "below are PRINTED, scored against the KJV verse(s) they carry."
               % ", ".join(str(c) for c in pinned))
+    # HEXAPLA_OLD_LENRC=1 restores the pre-F1 rc rule for the known-bad control.
     inr = (lambda ch, v: True) if rng is None else (lambda ch, v: rng[0] <= (ch, v) <= rng[1])
-    print("%s: %d scored verses (KJV >= %d words), median ratio %.2f, floor %.2f; "
+    # Whole-book diagnostics are informational when a range was requested.
+    prefix = "  INFO book-wide: " if rng is not None else ""
+    print(prefix + "%s: %d scored verses (KJV >= %d words), median ratio %.2f, floor %.2f; "
           "%d LOW in the book, %d chapters merged, %d KJV verses ABSENT from merged chapters"
           % (book, len(rows), MIN_KJV, med, med * FLOOR, len(low), len(merged), len(absent)))
     shown = [r for r in low if inr(r[0], r[1])]
     for ch, v, iw, kw, r in shown:
         print("  ⚠ LOW  %s %d:%-3d  %3d words vs KJV %3d  ratio %.2f" % (book, ch, v, iw, kw, r))
-    for ch, v in [a for a in absent if inr(*a)]:
+    shown_absent = [a for a in absent if inr(*a)]
+    for ch, v in shown_absent:
         print("  ⛔ ABSENT %s %d:%d - not in the merged file (a count finding, not corrected here)" % (book, ch, v))
     if rng is not None:
         n = sum(1 for r in rows if inr(r[0], r[1]))
         print("  range %s: %d scored, %d LOW, %d absent" % (
-            "%d:%d-%d:%d" % (rng[0] + rng[1]), n, len(shown), sum(1 for a in absent if inr(*a))))
-    return 1 if (shown or absent) else 0
+            "%d:%d-%d:%d" % (rng[0] + rng[1]), n, len(shown), len(shown_absent)))
+    verdict_absent = absent if os.environ.get("HEXAPLA_OLD_LENRC") == "1" else shown_absent
+    return 1 if (shown or verdict_absent) else 0
 
 
 def selftest():
@@ -307,7 +359,28 @@ def selftest():
     ok4 = len(w4) == 11
     print("  %s printed parenthesis kept -> %d words (want 11)" % ("✅" if ok4 else "⛔", len(w4)))
 
-    ok = ok1 and ok2 and ok3 and ok4
+    # FIXTURE 5: a short final verse must not swallow the appendix.
+    # HEXAPLA_OLD_TAILSWALLOW=1 must fail this case while cases 1-4 pass.
+    # Include a preamble rule and a wrapped body line to guard both boundaries.
+    path5 = os.path.join(tmp, "thorlaks_mark_appendix.md")
+    tail = " ".join(words(kjv[4][41])[:4])
+    with io.open(path5, "w", encoding="utf-8") as fh:
+        fh.write("# fixture\n\n---\n\n## Mark 4\n\n")
+        for v, text in sorted(kjv[4].items()):
+            fh.write("%d %s\n" % (v, tail if v == 41 else text))
+        fh.write("wrapped\n\n---\n\n# Appendix - per-part notes\n")
+        fh.write("- " + "appendix " * 100 + "\n  indented notes\n**bold notes**\n")
+    merged5 = merged_book(path5)
+    rows5, absent5, med5 = score(merged5, kjv, aligner("Mark"))
+    low5 = [(r[0], r[1]) for r in flagged(rows5, med5)]
+    ok5 = (low5 == [(4, 41)] and not absent5
+           and len(merged5[4]) == len(kjv[4])
+           and words(merged5[4][41]) == words(tail + " wrapped"))
+    print("  %s short final verse + appendix -> LOW %s (want [(4, 41)]), "
+          "%d final words (want 5), absent %s"
+          % ("✅" if ok5 else "⛔", low5, len(words(merged5[4][41])), absent5))
+
+    ok = ok1 and ok2 and ok3 and ok4 and ok5
     print("selftest: %s" % ("OK" if ok else "FAILED"))
     return 0 if ok else 1
 
@@ -316,7 +389,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--book")
     ap.add_argument("--file", help="merged report; default research/thorlaks_<book>.md")
-    ap.add_argument("--verses", help="restrict the LISTING, e.g. 4:39-5:41 (median stays book-wide)")
+    ap.add_argument("--verses", help="restrict the listing and verdict, e.g. 4:39-5:41 (median stays book-wide)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args()
     if a.selftest:
@@ -324,7 +397,10 @@ def main():
     if not a.book:
         print("⛔ usage: --book <B> [--verses c:v-c:v], or --selftest")
         sys.exit(2)
-    path = a.file or os.path.join(DATA, "research", "thorlaks_%s.md" % a.book.lower())
+    # «1 Corinthians» lives in thorlaks_1corinthians.md, «2 Corinthians» in thorlaks_2cor.md: with the book's
+    # name as printed this refused every numbered book (rc 2), so they were never witnessed by name.
+    stem = {"2 corinthians": "2cor"}.get(a.book.lower(), a.book.lower().replace(" ", ""))
+    path = a.file or os.path.join(DATA, "research", "thorlaks_%s.md" % stem)
     if not os.path.exists(path):
         print("⛔ no merged file at %s" % path)
         sys.exit(2)

@@ -163,7 +163,7 @@ def section(text, pattern):
 # reads list theirs as TABLE ROWS (`| 10:17 | sogdu | line01 |`), and a
 # book-name-only pattern counted 23 real sites as «0 listed».
 SITE_RE = re.compile(r"\b\d{1,3}:\d{1,3}\b")
-ADDR_RE = re.compile(r"\bp\d{1,3}\s*line\d{1,2}\s*[LR]\b")
+ADDR_RE = re.compile(r"\b(?:v2)?p\d{1,3}\s*line\d{1,2}\s*[LR]\b")
 
 
 def site_lines(osites):
@@ -174,7 +174,7 @@ def site_lines(osites):
     """
     cand = [l for l in osites.splitlines()
             if (l.strip().startswith("|") and SITE_RE.search(l))
-            or re.search(r"\bp\d+\s*line\d+", l)]
+            or re.search(r"\b(?:v2)?p\d+\s*line\d+", l)]
     return (cand,
             [l for l in cand if not ADDR_RE.search(l)],
             [l for l in cand if not SITE_RE.search(l)])
@@ -310,8 +310,8 @@ def main():
 
     page = a.page
     if not page:
-        m = re.search(r"_p(\d+)", os.path.basename(a.file))
-        page = "p" + m.group(1) if m else None
+        m = re.search(r"_(v2p[0-9]{3}(?![0-9])|p\d+)", os.path.basename(a.file))
+        page = m.group(1) if m else None
 
     verses = verses_of(text)
     notes, notes_h = section(text, r"(?:\d+\.\s*)?NOTES")

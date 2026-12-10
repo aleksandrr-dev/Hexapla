@@ -190,7 +190,7 @@ def brief_sites(all_s):
 
 
 def crops_of(addr):
-    m = re.match(r"line(\d{2})(?:-(?:line)?(\d{2}))?$", addr)
+    m = re.match(r"line(\d{2,3})(?:-(?:line)?(\d{2,3}))?$", addr)
     if not m:
         return set()
     a = int(m.group(1))
@@ -232,6 +232,8 @@ def screen_reads(paths):
 
 
 def main():
+    from thorlaks_page_ids import kit_page
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--a", required=True)
     ap.add_argument("--b", required=True)
@@ -255,6 +257,14 @@ def main():
     prefix = g.out_prefix or os.path.join(am.DATA if hasattr(am, "DATA") else ".",
                                           "_work", "%s_%s_ADJ_CHUNK" % (g.book.lower(), g.page))
 
+    structural = ()
+    contained_receipt = False
+    if g.book.lower() == "psalms":
+        from thorlaks_psalms import R11_RECEIPT_PAGES, forced_sites
+        contained_receipt = int(g.page.lstrip("p")) in R11_RECEIPT_PAGES
+        structural = forced_sites(*(io.open(p, encoding="utf-8").read() for p in (g.a, g.b)))
+        for row in structural:
+            print("STRUCTURAL", row)
     a, na = am.verses_with_addr(g.a, g.chapter)
     b, addr = am.verses_with_addr(g.b, g.chapter)
     for path, d in ((g.a, a), (g.b, b)):
@@ -292,7 +302,7 @@ def main():
             print("    ▶ fix the READ (a missing verse is a finding), not this tool")
             sys.exit(1)
 
-    all_s = am.sites(a, b, c)
+    all_s = am.sites(a, b, c, psalm3_title=g.book.lower() == "psalms" and g.page == "p489")
     # ★ THE SPAN SITES - see the module docstring. These are NOT derived here:
     # they come from the merge tool's own `silent_defaults()`, so the brief
     # cannot ask about a span the merge would not accept a verdict for.
@@ -312,7 +322,7 @@ def main():
         settled = [s for s in all_s if s.get("majority") is not None]
         print("★ 2-of-3 vote: %d site(s) settled in code, %d left to adjudicate"
               % (len(settled), len(need)))
-    if not brief:
+    if not brief and not structural:
         if c is not None and settled:
             # ★ The vote settled every site. That is a RESULT, not a failure -
             # the merge then takes an EMPTY verdicts file and refuses nothing.
@@ -340,6 +350,10 @@ def main():
     if cur:
         chunks.append((cur, cur_crops))
 
+    if not chunks and structural:
+        crops = {int(row.split()[1].split("/line")[1]) for row in structural}
+        chunks.append(([], crops))
+
     existing = glob.glob(prefix + "*.md")
     if existing:
         print("[X] %d chunk file(s) already exist under %s - refusing to overwrite" % (len(existing), prefix))
@@ -347,11 +361,18 @@ def main():
     print("sites %d (%d adjudicable + %d multi-word span) in %d verse-address "
           "groups -> %d chunk(s), max %d crops each"
           % (len(brief), len(need), len(spans), len(groups), len(chunks), g.max_crops))
+    if g.book.lower() == "psalms":
+        print(f"Psalms unsettled: {len(brief) + len(structural)} ({len(brief)} wording + {len(structural)} structural)")
     for k, (grp, crops) in enumerate(chunks, 1):
         n_sites = sum(len(ss) for _, ss, _ in grp)
         span = "line%02d-line%02d" % (min(crops), max(crops)) if crops else "?"
         body = [HEAD.format(book=g.book, idx=g.page.lstrip("p"), total=len(brief), k=k,
-                            nk=len(chunks), crops=span, kit=kit, page=g.page, n_sites=n_sites)]
+                            nk=len(chunks), crops=span, kit=kit, page=kit_page(g.page), n_sites=n_sites)]
+        if k == 1 and contained_receipt:
+            body.extend(["## Contained running-head findings",
+                         "See `R11_CONTAINED.tsv` beside the candidate PLAN.md. Use this page's receipt at merge.", ""])
+        if k == 1 and structural:
+            body.extend(["## Structural sites", *["- " + row for row in structural], ""])
         for ad, ss, key in grp:
             body.append(u"### %s\n" % ad)
             for s in ss:

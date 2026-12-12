@@ -109,6 +109,21 @@ REMOTE_ORIGIN_RE = re.compile(r"https?://")
 # Files whose bytes are censused by 5b rather than 5 alone.
 REMOTE_SCOPE = ("web/src/", "web/index.html")
 
+# Test files never ship (Vite bundles only what main.tsx imports); their
+# fixture URLs are inputs to pure functions, not runtime loads. Still censused
+# by 5 (forbidden strings), only not by 5b.
+REMOTE_SCOPE_SKIP_SUFFIXES = (".test.ts", ".test-ref.ts")
+
+# Link TEXT the reader shows or shares, never fetched: exact URL, pinned to its
+# one file. Same URL in any other file is still a hit. (WEB1, owner 2026-12-12.)
+#   app.tsx   - the site's own address appended to a shared Gospel summary.
+#   credits.ts - OsmKelam's word-notes page; their e-mail 2026-11-20 asked
+#                that readers be sent there (commit 051823f).
+REMOTE_LINK_ALLOW = {
+    "web/src/app.tsx": ("https://hexaplabible.com/",),
+    "web/src/credits.ts": ("https://osmanlicakelam.net/osm/metinler",),
+}
+
 # Never descended into; not present yet, and a build artifact if it is.
 SKIP_DIRS = {"node_modules", "dist", ".git"}
 
@@ -120,7 +135,8 @@ CENSUS_DEPENDENCY_FILES = {"web/package-lock.json"}
 GITIGNORE_LINES = ("web/node_modules/", "web/dist/", "site/")
 
 # Check 4.
-VITE_BASE = "/Hexapla/app/"
+# The reader IS the site root since 2026-09-25 (hexaplabible.com).
+VITE_BASE = "/"
 
 # The four pins whose npm existence this environment cannot corroborate, or can
 # corroborate only weakly (no network, and this machine's npm cache holds none
@@ -332,7 +348,7 @@ def check_tsconfig(files, blobs):
 
 
 def check_vite_base(files, blobs):
-    """4. vite.config.ts sets base to /Hexapla/app/ and outDir to dist."""
+    """4. vite.config.ts sets base to / and outDir to dist."""
     if "web/vite.config.ts" not in files:
         return [fail_line("vite.config.ts", "web/vite.config.ts is absent")]
     src = blobs["web/vite.config.ts"].decode("utf-8-sig", "replace")
@@ -347,6 +363,13 @@ def check_vite_base(files, blobs):
         bad.append(fail_line(
             "vite.config.ts", "build.outDir is not the literal 'dist'"))
     return bad
+
+
+def _strip_allowed(low, allow):
+    """The line with every allowed link removed; what is left is censused."""
+    for u in allow:
+        low = low.replace(u.lower(), "")
+    return low
 
 
 def census(blobs, files, extra_lines=None):
@@ -374,13 +397,15 @@ def census(blobs, files, extra_lines=None):
                     if rx.search(low):
                         dep_hits.append("{}:{}: [{}] {}".format(rel, n, needle, line.strip()))
             continue
-        scope = any(rel.startswith(p) or rel == p for p in REMOTE_SCOPE)
+        scope = any(rel.startswith(p) or rel == p for p in REMOTE_SCOPE) \
+            and not rel.endswith(REMOTE_SCOPE_SKIP_SUFFIXES)
+        allow = REMOTE_LINK_ALLOW.get(rel, ())
         for n, line in decode_lines(rel, blobs):
             low = line.lower()
             for needle, rx in FORBIDDEN_RES:
                 if rx.search(low):
                     sub_hits.append("{}:{}: [{}] {}".format(rel, n, needle, line.strip()))
-            if scope and REMOTE_ORIGIN_RE.search(low):
+            if scope and REMOTE_ORIGIN_RE.search(_strip_allowed(low, allow)):
                 origin_hits.append("{}:{}: {}".format(rel, n, line.strip()))
         for n, line in extra.get(rel, ()):
             low = line.lower()
@@ -550,7 +575,7 @@ def selftest():
         "web/vite.config.ts": (
             'import { defineConfig } from "vite";\n'
             'export default defineConfig({\n'
-            '  base: "/Hexapla/app/",\n'
+            '  base: "/",\n'
             '  build: { outDir: "dist" },\n'
             '});\n'
         ).encode("utf-8"),
@@ -661,11 +686,11 @@ def selftest():
 
     def wrong_base_is_caught():
         loose = dict(fixture)
-        loose["web/vite.config.ts"] = b'export default { base: "/", build: { outDir: "dist" } };\n'
+        loose["web/vite.config.ts"] = b'export default { base: "/Hexapla/app/", build: { outDir: "dist" } };\n'
         bad, _ = run_all(files, loose, check_numbers=(4,))
         assert any("base" in b for b in bad), bad
 
-    check("check 4 catches base: \"/\" instead of /Hexapla/app/", wrong_base_is_caught)
+    check("check 4 catches the old base /Hexapla/app/ instead of /", wrong_base_is_caught)
 
     def remote_origin_is_caught():
         loose = dict(fixture)
@@ -702,6 +727,24 @@ def selftest():
         assert any("remote-origin" in b for b in bad), bad
 
     check("check 5 catches telemetry AND the CDN import in one line", telemetry_is_caught)
+
+    def allowed_link_only_in_its_file():
+        ok = dict(fixture)
+        ok["web/src/credits.ts"] = b'export const u = "https://osmanlicakelam.net/osm/metinler";\n'
+        ok["web/src/x.test.ts"] = b'eq(f("https://x.io"), "https://x.io/data/");\n'
+        _, counts = run_all(sorted(set(files) | set(ok)), ok, check_numbers=(5,))
+        assert counts["remote_origins"] == [], counts
+        moved = dict(fixture)
+        moved["web/src/main.tsx"] = b'fetch("https://osmanlicakelam.net/osm/metinler");\n'
+        _, counts = run_all(files, moved, check_numbers=(5,))
+        assert counts["remote_origins"], "an allowed link moved to main.tsx was not caught"
+        extra = dict(fixture)
+        extra["web/src/credits.ts"] = b'u = "https://osmanlicakelam.net/osm/metinler"; fetch("https://cdn.example/x.js");\n'
+        _, counts = run_all(sorted(set(files) | set(extra)), extra, check_numbers=(5,))
+        assert counts["remote_origins"], "a second origin on an allowed line was not caught"
+
+    check("check 5b: an allowed link passes in its own file only; test fixtures skipped",
+          allowed_link_only_in_its_file)
 
     def route_without_the_comment_is_caught():
         loose = dict(fixture)

@@ -10,6 +10,7 @@ import type { Book, BooksIndex, Manifest } from "./types";
 import type { VerseMapData } from "./versemap";
 import type { GenIndex, LibriVoxIndex } from "./audio";
 import type { RawLexicon } from "./strongs";
+import { parseRubrics, RUBRIC_FILES, type RubricData } from "./rubrics";
 
 /** A failed fetch or an unparseable payload. Carries the HTTP status so the
  *  caller can tell a 404 (no such translation) from a 500 (broken deploy). */
@@ -105,6 +106,14 @@ export function loadWoodcuts(): Promise<WoodcutData> {
 }
 export function woodcutUrl(id: string, book: number, c: number, v: number): string {
   return url("data/woodcuts/" + id + "/" + String(book) + "_" + String(c) + "_" + String(v) + ".png");
+}
+
+/** `data/rubrics_<id>.json` — the translation's rubrics and front matter
+ *  (rubrics.ts; Android `Rubrics`), or null when it ships none. */
+export async function loadRubrics(id: string): Promise<RubricData | null> {
+  const file = RUBRIC_FILES[id];
+  if (file === undefined) return null;
+  return parseRubrics(await fetchJson<unknown>("data/" + file));
 }
 
 /** `data/audio_index.json` — LibriVox sections (audio.ts LibriVoxIndex). */

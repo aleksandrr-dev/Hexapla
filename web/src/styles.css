@@ -189,6 +189,15 @@ a:hover { color: var(--lea); }
 .num { font-size: 12px; font-weight: 600; color: var(--ox); padding-top: calc(var(--fs) * 0.3); text-align: end; padding-inline-end: 4px; font-variant-numeric: tabular-nums; }
 .num.mid { text-align: center; font-size: 13px; font-weight: 700; padding-inline-end: 0; }
 .txt.stack { display: flex; flex-direction: column; gap: 6px; }
+/* Rubrics and front matter (rubrics.ts): set in the text column, outside the
+   row, so they are never selected, highlighted or numbered as a verse. */
+.rubs { padding-inline-start: 36px; }
+.rubs.w { padding-inline-start: 0; }
+.rubs.after { margin-top: -2px; }
+.rub { font-size: calc(var(--fs) * 0.8); font-style: italic; color: var(--ox); white-space: pre-wrap; line-height: 1.4; }
+.rubs.fm { padding-top: 4px; padding-bottom: 6px; }
+.rubh { font-size: calc(var(--fs) * 0.95); font-style: italic; color: var(--ox); margin: 6px 0 6px; }
+.rubp { font-size: var(--fs); line-height: 1.6; margin: 0 0 12px; overflow-wrap: break-word; }
 .cell { min-width: 0; }
 
 .vt { font-size: var(--fs); line-height: 1.6; overflow-wrap: break-word; }

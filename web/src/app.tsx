@@ -18,7 +18,7 @@ import { Fragment } from "preact";
 import type { JSX } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { loadBook, loadBooksIndex, loadInterlinear, loadManifest, loadStrongsBook, loadStrongsLexicon, loadVersemap, loadWebster, loadInitials, loadWoodcuts, woodcutUrl, type InitialsData, type WoodcutData } from "./data";
+import { loadBook, loadBooksIndex, loadInterlinear, loadManifest, loadStrongsBook, loadStrongsLexicon, loadVersemap, loadWebster, loadInitials, loadWoodcuts, loadRubrics, woodcutUrl, type InitialsData, type WoodcutData } from "./data";
 import { dataLang, decode as decodeMorph, isOriginal, tokens as interTokens, word as interWord } from "./interlinear";
 import { afterCap, lexiconLang, mergeLexicon, shown as shownSegs, shownNumber, shownText, subline, type Lexicon, type Seg } from "./strongs";
 import { chapterRows, type Row, type Side } from "./parallel";
@@ -34,6 +34,7 @@ import type { SearchMsg, SearchReq } from "./search.worker";
 import cjkFoldNotice from "../../app/src/main/assets/CJK_FOLD_NOTICE.txt?url";
 import type { Book, BooksIndex, Manifest, Translation } from "./types";
 import { fromKjv, type Ref, type VerseMapData } from "./versemap";
+import { LONG, afterAt, isFrontMatter, labelsAt, type RubricData } from "./rubrics";
 import { EMPTY, HL_COUNT, bookmarkKey, bookmarksAt, canonKey, fromBackup, parseCanon, placeIn, sortedBookmarks, sortedCanon, toBackup, withBookmark, withHighlight, withNote, type Marks } from "./marks";
 import { loadMarks, onOtherTab, saveMarks } from "./marksdb";
 import { xrefsFor, type XrefData } from "./xrefs";
@@ -485,6 +486,9 @@ export function App() {
   const [vmAll, setVmAll] = useState<VerseMapData | null>(null);
   const [initials, setInitials] = useState<InitialsData | null>(null);
   const [woodcuts, setWoodcuts] = useState<WoodcutData | null>(null);
+  // Rubrics / front matter per translation id (rubrics.ts), loaded when a
+  // column that ships them is first on screen; null = it ships none.
+  const [rubrics, setRubrics] = useState<Record<string, RubricData | null>>({});
   const [noteEdit, setNoteEdit] = useState<{ key: string; label: string; text: string } | null>(null);
   // The row whose cross-references are open: its KJV keys, as marks use.
   const [xref, setXref] = useState<{ keys: string[]; label: string } | null>(null);
@@ -688,6 +692,16 @@ export function App() {
   // (another book, removed) reads as «All».
   const alone = multi && prefs.show !== "all" ? cols.findIndex((c) => c.id === prefs.show) : -1;
   const shown = alone >= 0 ? [cols[alone]] : cols;
+  // Rubrics ride on the first shown column only, as Android shows the
+  // primary's (ReaderScreen.kt Rubrics.labels(settings.primaryId, ...)).
+  const rubId = shown[0]?.id;
+  useEffect(() => {
+    if (rubId === undefined || rubId in rubrics) return;
+    loadRubrics(rubId).then(
+      (d) => setRubrics((o) => ({ ...o, [rubId]: d })),
+      () => undefined, // a failed fetch is retried on the next visit
+    );
+  }, [rubId]);
 
   // ---- marks on a row: the first shown column with text owns them ------------
   const leadOf = (r: Row): { c: Col; refs: Ref[] } | null => {
@@ -1198,6 +1212,19 @@ export function App() {
     const verses = (
       <div class={"verses" + (side ? " cols" : "")} style={scrollW}>
         {rows.map((r) => {
+          const el = rowEl(r);
+          if (el === null) return null;
+          return (
+            <Fragment key={r.key}>
+              {rubricEl(r, false)}
+              {el}
+              {rubricEl(r, true)}
+            </Fragment>
+          );
+        })}
+      </div>
+    );
+    function rowEl(r: Row): JSX.Element | null {
           const sel = r.key === selected;
           const lead = shown.find((c) => c.side(r).kind === "text");
           if (lead === undefined) return null; // nothing to show in the shown columns
@@ -1386,9 +1413,31 @@ export function App() {
               {noteEl}
             </div>
           );
-        })}
-      </div>
-    );
+    }
+    // A column's rubrics (rubrics.ts), above its verse or, `after`, below it.
+    // Front matter - the Sirach prologues - is a heading line and paragraphs
+    // in the reading font; anything else is a small label, as on Android.
+    function rubricEl(r: Row, after: boolean): JSX.Element | null {
+      const c = shown[0];
+      const d = c === undefined ? null : rubrics[c.id];
+      if (c === undefined || d == null) return null;
+      const s = c.side(r);
+      if (s.kind !== "text") return null;
+      const out: string[] = [];
+      for (const x of s.refs) {
+        const l = after ? afterAt(d, route.book, x.c, x.v, x.v === c.book.chapters[x.c - 1]?.length) : labelsAt(d, route.book, x.c, x.v);
+        if (l !== null) out.push(...l);
+      }
+      if (out.length === 0) return null;
+      const cls = "rubs" + (side ? " w" : "") + (after ? " after" : "");
+      if (after) return <div class={cls} lang={c.lang} dir="auto">{out.map((t, i) => <div key={i} class="rub">{t}</div>)}</div>;
+      if (!isFrontMatter(out)) return <div class={cls} lang={c.lang} dir="auto"><div class="rub">{out.join("   ")}</div></div>;
+      return (
+        <div class={cls + " fm"} lang={c.lang} dir="auto" data-col={c.id}>
+          {out.map((t, i) => (t.length > LONG ? <p key={i} class="rubp">{t}</p> : <div key={i} class="rubh">{t}</div>))}
+        </div>
+      );
+    }
     body = (
       <>
         {heading}

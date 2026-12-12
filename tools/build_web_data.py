@@ -24,7 +24,8 @@ may be run on its own:
     data/kjv_strongs/<b>.json            en_kjv_strongs.json (tagged KJV) by book,
                                          {"<b>": chapters}; also text-controlled
     data/<name>.json                     versemap, strongs_lexicon*,
-                                         audio_index{,_gen} copied byte for byte
+                                         audio_index{,_gen}, initials, woodcuts,
+                                         rubrics_<id> copied byte for byte
 
 Every split is controlled by REASSEMBLY: the written pieces are read back,
 merged, and compared for EQUALITY with the source dict — not merely counted,
@@ -80,6 +81,14 @@ AUX_WHOLE_COPIES = (
     "audio_index_gen.json",
     "initials.json",
     "woodcuts.json",
+    # Rubrics / front matter (web/src/rubrics.ts RUBRIC_FILES = Android
+    # Rubrics.kt FILES): the Sirach prologues of kjv and kie, the Vulgate,
+    # Zohrab and Bakar rubrics.
+    "rubrics_vul.json",
+    "rubrics_zoh.json",
+    "rubrics_bak.json",
+    "rubrics_kjv.json",
+    "rubrics_kie.json",
 )
 
 # Whole directories of binary assets, copied file by file with the same MD5

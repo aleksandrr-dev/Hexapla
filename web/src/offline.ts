@@ -6,6 +6,8 @@
 // A translation is KEPT when every one of its files is in the cache - derived
 // from the cache each time, never a flag that could disagree with it.
 
+import { RUBRIC_FILES } from "./rubrics.ts";
+
 /** Cache names, shared with public/sw.js (offline.test.ts checks they match). */
 export const SHELL_CACHE = "hx-shell-v1";
 export const DATA_CACHE = "hx-data-v1";
@@ -20,6 +22,9 @@ export function dataRoot(base: string, origin: string): string {
 export function keepUrls(root: string, id: string, bookCount: number): string[] {
   const out = [root + "manifest.json", root + "versemap.json", root + id + "/books.json"];
   for (let b = 0; b < bookCount; b++) out.push(root + id + "/" + String(b) + ".json");
+  // Its rubrics / front matter (the Sirach prologues), when it ships any.
+  const rub = RUBRIC_FILES[id];
+  if (rub !== undefined) out.push(root + rub);
   return out;
 }
 

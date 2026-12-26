@@ -42,7 +42,7 @@ object BibleRepo {
         // transcribed so far (Genesis from 2026-10-20); PD by age.
         Translation("thl", "bibles/is_thorlaks.json", "Þorláksbiblía, 1644 (IS)", Locale.forLanguageTag("is")),
         Translation("svv", "bibles/nl_staten.json", "Statenvertaling, 1637/1888 (NL)", Locale.forLanguageTag("nl")),
-        Translation("rv", "bibles/es_rv.json", "Reina-Valera, 1909 (ES)", Locale.forLanguageTag("es")),
+        Translation("rv", "bibles/es_rv.json", "Reina-Valera, 1909; apócrifos: Casiodoro de Reina, 1569 (ES)", Locale.forLanguageTag("es")),
         Translation("alm", "bibles/pt_almeida.json", "Almeida — Bíblia Livre TR (PT)", Locale.forLanguageTag("pt")),
         Translation("dio", "bibles/it_diodati.json", "Diodati, 1649/1885 (IT)", Locale.ITALIAN),
         Translation("kar", "bibles/hu_karoli.json", "Károli Biblia, 1590/1908 (HU)", Locale.forLanguageTag("hu")),

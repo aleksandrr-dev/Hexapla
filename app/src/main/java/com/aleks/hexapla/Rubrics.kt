@@ -44,6 +44,9 @@ object Rubrics {
         // Ali Bey 1665 (Kadir Akın's transliteration) in the Turkish column:
         // Sirach's two prologues above Sir 1:1, from tools/wire_alibey_apoc.py.
         "kie" to "rubrics_kie.json",
+        // Casiodoro de Reina 1569 (the apocrypha in the Reina-Valera column):
+        // his preface to Sirach, above Sir 1:1, from tools/build_es_apoc.py.
+        "rv" to "rubrics_rv.json",
     )
 
     /** A label longer than this is prose (a prologue), not a rubric label. */

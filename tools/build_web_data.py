@@ -82,13 +82,14 @@ AUX_WHOLE_COPIES = (
     "initials.json",
     "woodcuts.json",
     # Rubrics / front matter (web/src/rubrics.ts RUBRIC_FILES = Android
-    # Rubrics.kt FILES): the Sirach prologues of kjv and kie, the Vulgate,
+    # Rubrics.kt FILES): the Sirach prologues of kjv, kie and rv, the Vulgate,
     # Zohrab and Bakar rubrics.
     "rubrics_vul.json",
     "rubrics_zoh.json",
     "rubrics_bak.json",
     "rubrics_kjv.json",
     "rubrics_kie.json",
+    "rubrics_rv.json",
 )
 
 # Whole directories of binary assets, copied file by file with the same MD5

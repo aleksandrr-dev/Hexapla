@@ -26,8 +26,12 @@ TEXT    The spelling of the print, never modernised (owner). Its misprints stay.
         the app has no sign for them. The space around points is made regular, for
         the print sets it at random. Dropped: note letters, * and †, ¶.
         Not verse text and left out: headings, chapter summaries, titles, side notes,
-        running heads, catchwords, the translator's remarks and the preface to
-        Ecclesiástico (types H S T N R W P).
+        running heads, catchwords and the translator's remarks (types H S T N R W P).
+
+PREFACE  The preface of the first translator, which the print sets at the END of
+        Ecclesiástico (page n750; its own side note on n707 says so), goes to
+        rubrics_rv.json, shown above Sir 1:1 as the KJV's and Ali Bey's prologues are.
+        Same typography rules; the title is the print's. Checked against the image.
 
 GRID    Native verse numbers of the print (Vulgate division), like la_vulgata and
         sv_karlxii. Esther 10:4-16:24 stands under its own chapter numbers, as in
@@ -46,6 +50,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSET = ROOT / "app/src/main/assets/bibles/es_rv.json"
+RUBRICS = ROOT / "app/src/main/assets/rubrics_rv.json"
 SOURCE = Path("C:/Projects/hexapla-thorlaks-cloud/es/merged")
 BACKUP = Path("C:/Projects/Hexapla-releases/asset-backups/es_rv.json.preapoc.bak")
 SOURCE_SHA = "2009ece9b613ae3ca787213177a5636b14cc37e4d44538a9c09260f7d55cb5f5"
@@ -348,6 +353,31 @@ def parse(src):
     return books, rep
 
 
+def preface(src):
+    """rubrics_rv.json: [title, text] of the preface to Ecclesiástico at 71:1:1."""
+    recs, sha = pages(src)
+    if SOURCE_SHA and sha != SOURCE_SHA:
+        raise Bad("source SHA-256 is %s, not the pinned one" % sha)
+    rows = [r for r in recs if r[:2] == ("n750", "F1")]
+    if [r[3] for r in rows] != ["T"] * 2 + ["P"] * 23 + ["T"] * 2:
+        raise Bad("n750 F1: not 2 title lines, 23 lines of preface and 2 closing lines")
+    title = tidy(" ".join(bare(r[4]) for r in rows[:2]))
+    text, glue = "", ""
+    for r in rows[2:25]:
+        t = bare(r[4]).strip()
+        broken = t[-1] in "-¬"
+        text += glue + (t[:-1] if broken else t)
+        glue = "" if broken else " "
+    if not glue:
+        raise Bad("n750 F1: the preface ends inside a word")
+    text = tidy(text)
+    odd = re.search(r"[^ .,:;?()A-Z%s]" % LETTERS, title + text)
+    raw = letters("".join(re.sub(r"</?i>", "", r[4]) for r in rows[:25]))
+    if odd or raw != letters(title + text):
+        raise Bad("preface: sign %s, or letters differ from the transcription" % (odd and odd[0]))
+    return {"71:1:1": [[0, title], [0, text]]}
+
+
 def letters(t):
     return re.sub(r"[^\w\u0300-\u036f]|[\d_]", "", t.replace("ſ", "s"))
 
@@ -462,6 +492,8 @@ def selftest(src):
                 ("unread word", "n1000", "Ieruſalem", "[?]"),
                 ("turned-over tail gone", "n1000", " (tu prouincia.", ""),
                 ("column line of unknown form", "n1000", "C1|3|V|", "C1|3|Q|"),
+                ("line of the preface gone", "n750", "F1|9|P|", "FOOT|9|N|"),
+                ("unread word in the preface", "n750", "Iſrael", "[?]"),
             ):
                 shutil.copytree(src, Path(d) / k)
                 p = Path(d) / k / (page + ".txt")
@@ -472,6 +504,7 @@ def selftest(src):
                 cases[k] = None
                 try:
                     parse(Path(d) / k)
+                    preface(Path(d) / k)
                     missed.append(k)
                 except Bad:
                     pass
@@ -515,12 +548,16 @@ def main():
         old = json.loads(old_bytes.decode("utf-8"))
         if dump(old) != old_bytes:
             raise Bad("asset does not round-trip byte for byte - writer format differs")
+        front = dump(preface(a.source))
+        print("  preface to Ecclesiástico: %d characters, %s" % (len(json.loads(front)["71:1:1"][1][1]),
+              "as installed" if RUBRICS.exists() and RUBRICS.read_bytes() == front else "NOT YET INSTALLED"))
         new = assemble(books, old)
         out = dump(new)
         if a.stage:
             d = Path(a.stage)
             d.mkdir(parents=True, exist_ok=True)
             (d / "es_rv.json").write_bytes(out)
+            (d / "rubrics_rv.json").write_bytes(front)
             (d / "report.json").write_text(json.dumps({"problems": bad, **rep}, ensure_ascii=False, indent=1), encoding="utf-8")
             print("  staged in", d)
         if bad:
@@ -536,6 +573,7 @@ def main():
         if back != new or dump(back[:66]) != dump(old[:66]):
             ASSET.write_bytes(old_bytes)
             raise Bad("read-back differs - the previous file was put back")
+        RUBRICS.write_bytes(front)
         print("INSTALLED %s (backup %s)" % (ASSET, BACKUP))
         return 0
     except Bad as e:

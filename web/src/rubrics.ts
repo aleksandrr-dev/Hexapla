@@ -20,6 +20,7 @@ export const RUBRIC_FILES: Record<string, string> = {
   bak: "rubrics_bak.json",
   kjv: "rubrics_kjv.json",
   kie: "rubrics_kie.json",
+  rv: "rubrics_rv.json",
 };
 
 /** A label longer than this is prose (a prologue), not a rubric label

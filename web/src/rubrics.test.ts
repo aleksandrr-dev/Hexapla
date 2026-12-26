@@ -33,7 +33,7 @@ for (const id of Object.keys(ktFiles)) {
 }
 
 // Sirach (slot 71) 1:1 carries front matter in both columns: heading + prose.
-for (const id of ["kjv", "kie"]) {
+for (const id of ["kjv", "kie", "rv"]) {
   const l = labelsAt(load(id), 71, 1, 1);
   eq(id + " Sir 1:1 has the prologues", l !== null && l.length >= 2, true);
   eq(id + " Sir 1:1 is front matter", l !== null && isFrontMatter(l), true);
@@ -44,6 +44,13 @@ for (const id of ["kjv", "kie"]) {
 eq("kjv Sir 1:1 opens with a heading row", (labelsAt(load("kjv"), 71, 1, 1)?.[0].length ?? 999) <= LONG, true);
 eq("kie Sir 1:1 is two prose rows", labelsAt(load("kie"), 71, 1, 1)?.map((t) => t.length > LONG), [true, true]);
 eq("kjv prologue heading as built", labelsAt(load("kjv"), 71, 1, 1)?.[0], "A Prologue made by an uncertain Author");
+// rv (Reina 1569): his title, then one paragraph with the spelling of the print; long s and line breaks gone.
+const rv = labelsAt(load("rv"), 71, 1, 1) ?? [];
+eq("rv Sir 1:1 is a heading and one prose row", rv.map((t) => t.length > LONG), [false, true]);
+eq("rv preface title as printed", rv[0], "PREFACION DEL PRIMER TRADVTOR DEL LIBRO.");
+eq("rv preface begins and ends as printed", [rv[1].slice(0, 41), rv[1].slice(-47)], ["MVchas y grandes cosas hansido enseñadas ", "conformando sus costumbres con la (diuina) Ley."]);
+eq("rv preface keeps the printed abbreviation", rv[1].includes("tãbien à los estraños"), true);
+eq("rv preface: no transcription sign left", /[ſ¬|#\[\]]|- | ,/.test(rv.join(" ")), false);
 eq("a translation with no file has none", labelsAt(load("lut"), 71, 1, 1), null);
 
 // Vulgate labels are labels, not front matter (Ps 118 Aleph).

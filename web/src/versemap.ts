@@ -7,6 +7,10 @@
 // (the translation has no verse for that KJV range). Anything not listed is
 // identity. The KJV itself has no entry, so it is always identity.
 //
+// "pair:<a>:<b>" entries hold a's verses against b's DIRECTLY, same runs with b
+// where the KJV stands (Reina's apocrypha, whose Tobit is the Vulgate's: a pivot
+// through the KJV would lose verses). An empty list = verse for verse alike.
+//
 // ⚠ This file is 1-based throughout, because the data is. The 0-based world
 // starts in the caller; `route.ts` owns the URL boundary, this file owns none.
 //
@@ -70,6 +74,52 @@ export function fromKjv(vm: VerseMapData, id: string, book: number, c: number, v
     }
   }
   return matched ? out : [{ c, v }];
+}
+
+/** One translation's (c, v) -> another's positions: by their own pair table if
+ *  the book has one, else through the KJV. Same as VerseMap.kt `positions`. */
+export function positions(vm: VerseMapData, from: string, to: string, book: number, c: number, v: number): Ref[] {
+  if (from === to && hasPairs(vm, from, book)) return [{ c, v }];
+  const direct = pairPositions(vm, from, to, book, c, v);
+  if (direct !== null) return direct;
+  const k = toKjv(vm, from, book, c, v);
+  return fromKjv(vm, to, book, k.c, k.v);
+}
+
+/** By the pair table only; null when these two have none for the book. */
+export function pairPositions(vm: VerseMapData, from: string, to: string, book: number, c: number, v: number): Ref[] | null {
+  const ab = "pair:" + from + ":" + to;
+  if (runs(vm, ab, book) !== undefined) return kjvSpan(vm, ab, book, c, v);
+  const ba = "pair:" + to + ":" + from;
+  return runs(vm, ba, book) !== undefined ? fromKjv(vm, ba, book, c, v) : null;
+}
+
+export function hasPairs(vm: VerseMapData, id: string, book: number): boolean {
+  return Object.keys(vm).some((k) => k.startsWith("pair:" + id + ":") && runs(vm, k, book) !== undefined);
+}
+
+/** Verses of `b` with no partner in `a`'s chapter `c`, by their pair table:
+ *  each with the verse of `a` it comes after (`before` = it comes before `at`). */
+export function aloneBeside(vm: VerseMapData, a: string, b: string, book: number, c: number): { ref: Ref; at: number; before: boolean }[] {
+  const out: { ref: Ref; at: number; before: boolean }[] = [];
+  const ab = "pair:" + a + ":" + b;
+  const rs = runs(vm, ab, book);
+  if (rs !== undefined) {
+    // b's verses that a omits: they stand before the first later partner
+    for (const ref of omissionsIn(vm, ab, book, c)) {
+      let at = Infinity;
+      for (const r of rs) if (r[3] === c && r[4] <= r[5] && r[2] >= r[1] && (r[0] > ref.c || (r[0] === ref.c && r[1] > ref.v))) at = Math.min(at, r[4]);
+      out.push({ ref, at, before: true });
+    }
+    return out;
+  }
+  const back = runs(vm, "pair:" + b + ":" + a, book) ?? [];
+  const paired = new Set(back.filter((r) => r[1] <= r[2] && r[4] <= r[5]).map((r) => r[3]));
+  for (const r of back) {
+    // a whole chapter without partners (Baruch 6) is not shown under another one
+    if (r[0] === c && r[2] < r[1] && r[4] <= r[5] && paired.has(r[3])) for (let v = r[4]; v <= r[5]; v++) out.push({ ref: { c: r[3], v }, at: r[1], before: false });
+  }
+  return out;
 }
 
 /** KJV verses a translation OMITS whose run sits in the translation's chapter

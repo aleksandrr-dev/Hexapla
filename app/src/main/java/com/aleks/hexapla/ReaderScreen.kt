@@ -224,8 +224,9 @@ fun ReaderScreen(settings: AppSettings) {
                 val chs = sBooks.getOrNull(book)?.chapters
                 val sNotes = BibleRepo.notes(settings.secondaryId)
                 List(verses.size) { i ->
-                    val (kc, kv) = VerseMap.toKjv(settings.primaryId, book, chapter + 1, i + 1)
-                    val segs = VerseMap.fromKjv(settings.secondaryId, book, kc, kv)
+                    val segs = VerseMap.positions(
+                        settings.primaryId, settings.secondaryId, book, chapter + 1, i + 1
+                    )
                     val text = segs.mapNotNull { (c2, v2) ->
                         chs?.getOrNull(c2 - 1)?.getOrNull(v2 - 1)
                     }.filter { it.isNotBlank() }.joinToString(" ")
@@ -271,10 +272,9 @@ fun ReaderScreen(settings: AppSettings) {
                 if (bm.translationId == settings.primaryId) {
                     if (bm.chapter == chapter) bm.verse else null
                 } else {
-                    val (kc, kv) = VerseMap.toKjv(
-                        bm.translationId, bm.book, bm.chapter + 1, bm.verse + 1
+                    VerseMap.positions(
+                        bm.translationId, settings.primaryId, bm.book, bm.chapter + 1, bm.verse + 1
                     )
-                    VerseMap.fromKjv(settings.primaryId, bm.book, kc, kv)
                         .firstOrNull()?.takeIf { it.first == chapter + 1 }
                         ?.let { it.second - 1 }
                 }
@@ -1798,11 +1798,11 @@ private fun CompareDialog(
     var rows by remember { mutableStateOf<List<Pair<Translation, String>>?>(null) }
     LaunchedEffect(book, chapter, verse) {
         VerseMap.load(context)
-        val (kc, kv) = VerseMap.toKjv(primaryId, book, chapter + 1, verse + 1)
         rows = BibleRepo.ordered()
             .filter { enabledIds.isEmpty() || it.id in enabledIds }
             .mapNotNull { t ->
-                val text = VerseMap.textAt(t.id, BibleRepo.load(context, t.id), book, kc, kv)
+                val at = VerseMap.positions(primaryId, t.id, book, chapter + 1, verse + 1)
+                val text = VerseMap.textOf(BibleRepo.load(context, t.id), book, at)
                 if (text.isBlank()) null else t to text
             }
     }

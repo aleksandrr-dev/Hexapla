@@ -22,7 +22,7 @@
 //
 // Pure: `marks.test.ts` runs it under node. The IndexedDB side is marksdb.ts.
 
-import { fromKjv, toKjv, type VerseMapData } from "./versemap.ts";
+import { positions, toKjv, type VerseMapData } from "./versemap.ts";
 
 /** Highlight colours, as Android's HighlightColors: amber, green, blue, pink. */
 export const HL_COUNT = 4;
@@ -96,11 +96,11 @@ export function withBookmark(m: Marks, key: string, on: boolean): Marks {
 /** Where a bookmark lands in `primary`: 0-based {chapter, verse}, or null when
  *  that translation has no such verse (an omission, a shorter canon). Same
  *  translation: as stored, no round trip (a block would not come back
- *  verse-exact). Otherwise through the KJV backbone, first position. */
+ *  verse-exact). Otherwise through the KJV backbone (or the pair's own table),
+ *  first position. */
 export function placeIn(vm: VerseMapData, b: Bookmark, primary: string): { chapter: number; verse: number } | null {
   if (b.id === primary) return { chapter: b.chapter, verse: b.verse };
-  const k = toKjv(vm, b.id, b.book, b.chapter + 1, b.verse + 1);
-  const at = fromKjv(vm, primary, b.book, k.c, k.v)[0];
+  const at = positions(vm, b.id, primary, b.book, b.chapter + 1, b.verse + 1)[0];
   return at === undefined ? null : { chapter: at.c - 1, verse: at.v - 1 };
 }
 

@@ -13,13 +13,17 @@
 // with A driving, that verse would vanish without a trace (Meiji driving, KJV
 // beside it, Luke 17:36).
 //
+// Two translations with a pair table of their own (versemap.ts: Reina's
+// apocrypha) are paired by it and not through the KJV; a verse only one of
+// them has gets its own row, whichever of the two drives.
+//
 // With exactly one other translation this is the two-column algorithm the
 // reader shipped with; `parallel.test.ts` holds a frozen copy of that and
 // checks every chapter of every book gives identical rows.
 //
 // 1-based throughout, like the data. Pure: `parallel.test.ts` runs it under node.
 
-import { fromKjv, kjvSpan, omissionsIn, type Ref, type VerseMapData } from "./versemap.ts";
+import { aloneBeside, fromKjv, hasPairs, kjvSpan, omissionsIn, pairPositions, type Ref, type VerseMapData } from "./versemap.ts";
 
 export type Side =
   | { kind: "text"; refs: Ref[]; texts: string[] }
@@ -90,15 +94,19 @@ interface Draft {
 export function chapterRows(vm: VerseMapData, book: number, aId: string, aChapter: number, aBook: string[][], others: Other[]): Row[] {
   const verses = aBook[aChapter - 1] ?? [];
   const drafts: Draft[] = [];
+  const direct = others.map((t) => pairPositions(vm, aId, t.id, book, aChapter, 1) !== null);
+  // Sharing a KJV verse joins two rows only if some column hangs on the KJV.
+  const byKjv = direct.includes(false) || !hasPairs(vm, aId, book);
   for (let v = 1; v <= verses.length; v++) {
     const span = kjvSpan(vm, aId, book, aChapter, v);
-    const oRefs: Ref[][] = others.map((t) => {
+    const oRefs: Ref[][] = others.map((t, i) => {
+      if (direct[i]) return pairPositions(vm, aId, t.id, book, aChapter, v) ?? [];
       const got: Ref[] = [];
       for (const k of span) addUnique(got, fromKjv(vm, t.id, book, k.c, k.v));
       return got;
     });
     const prev = drafts[drafts.length - 1];
-    if (prev !== undefined && (overlaps(prev.kjv, span) || oRefs.some((r, i) => overlaps(prev.o[i], r)))) {
+    if (prev !== undefined && ((byKjv && overlaps(prev.kjv, span)) || oRefs.some((r, i) => overlaps(prev.o[i], r)))) {
       prev.a.push({ c: aChapter, v });
       addUnique(prev.kjv, span);
       oRefs.forEach((r, i) => addUnique(prev.o[i], r));
@@ -110,15 +118,34 @@ export function chapterRows(vm: VerseMapData, book: number, aId: string, aChapte
   // KJV verses A omits: only visible when there is another column to show them.
   if (others.length > 0) {
     for (const k of omissionsIn(vm, aId, book, aChapter)) {
-      const d: Draft = { a: [], o: others.map((t) => fromKjv(vm, t.id, book, k.c, k.v)), kjv: [k] };
+      const d: Draft = { a: [], o: others.map((t, i) => (direct[i] ? [] : fromKjv(vm, t.id, book, k.c, k.v))), kjv: [k] };
       const at = drafts.findIndex((x) => x.kjv.length > 0 && before(k, x.kjv[0]));
       if (at < 0) drafts.push(d);
       else drafts.splice(at, 0, d);
     }
+    // Verses only one of a directly paired two has; the same numbers in two
+    // columns (the Synodal and the Elizabeth Bible) share the row.
+    const alone: { at: number; before: boolean; key: string; d: Draft }[] = [];
+    others.forEach((t, i) => {
+      if (!direct[i]) return;
+      for (const x of aloneBeside(vm, aId, t.id, book, aChapter)) {
+        const key = String(x.ref.c) + ":" + String(x.ref.v);
+        const have = alone.find((y) => y.key === key && y.at === x.at && y.d.o[i].length === 0);
+        if (have !== undefined) have.d.o[i].push(x.ref);
+        else alone.push({ at: x.at, before: x.before, key, d: { a: [], o: others.map((_, j) => (j === i ? [x.ref] : [])), kjv: [] } });
+      }
+    });
+    const put = new Map<Draft | null, number>();
+    for (const x of alone) {
+      const host = drafts.find((y) => (x.before ? y.a.some((r) => r.v >= x.at) : y.a.some((r) => r.v === x.at))) ?? null;
+      const at = host === null ? drafts.length : drafts.indexOf(host) + (x.before ? 0 : 1 + (put.get(host) ?? 0));
+      drafts.splice(at, 0, x.d);
+      put.set(host, (put.get(host) ?? 0) + 1);
+    }
   }
 
   const rows: Row[] = drafts.map((d, i) => ({
-    key: d.a.length > 0 ? "a" + String(d.a[0].v) : "k" + String(d.kjv[0].c) + ":" + String(d.kjv[0].v) + "#" + String(i),
+    key: d.a.length > 0 ? "a" + String(d.a[0].v) : d.kjv.length > 0 ? "k" + String(d.kjv[0].c) + ":" + String(d.kjv[0].v) + "#" + String(i) : "p#" + String(i),
     a: sideOf(d.a, aBook),
     others: others.map((t, j) => sideOf(d.o[j], t.book)),
     kjv: d.kjv,

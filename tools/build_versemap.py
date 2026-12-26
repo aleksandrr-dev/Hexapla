@@ -1099,6 +1099,15 @@ def main():
                   f"{[c[0] for c in psalter_coarse]}")
         out[tid] = {str(b): [list(r) for r in rs] for b, rs in sorted(books.items()) if rs}
 
+    # Reina's apocrypha (rv, slots 66-81): verse pairs with each other translation that has the
+    # books, from tools/align_es_apoc.py; checked by tools/check_es_apoc_versemap.py. "rv" is the
+    # KJV one again, for the features that key by the KJV (notes, highlights, sorting).
+    with open(os.path.join(HERE, "es_apoc_pairs.json"), encoding="utf-8") as f:
+        pairs = json.load(f)
+    out["rv"] = {b: rs for b, rs in pairs["kjv"].items() if rs}
+    for partner, books in pairs.items():
+        out["pair:rv:" + partner] = books
+
     if incomplete:
         print("")
         print("  INCOMPLETE versemaps (identity fallback, curation pending):")

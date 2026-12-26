@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { chapterRows, type Row } from "./parallel.ts";
 import { chapterRows2 } from "./parallel_legacy.test-ref.ts";
-import { fromKjv, toKjv, type VerseMapData } from "./versemap.ts";
+import { fromKjv, positions, toKjv, type VerseMapData } from "./versemap.ts";
 import { directionOf, dropCapEnd, opensChapter, woodcutCapEnd } from "./text.ts";
 
 const ASSETS = new URL("../../app/src/main/assets/", import.meta.url);
@@ -155,6 +155,54 @@ for (const bk of [18, 41, 44]) {
   });
 }
 eq("six columns (KJV + 5), Psalms/Luke/Acts: no verse lost in any column (" + String(rows6) + " rows)", lost6, 0);
+
+// ---- Reina's apocrypha (rv), paired by its own tables, not through the KJV ----
+// Every partner, every chapter, either one driving: no verse of either column is lost, the two sides of a
+// row are the pair table's, and no row stands twice. (The pairs themselves: tools/check_es_apoc_versemap.py.)
+const PARTNERS: Record<string, string> = { kjv: "en_kjv.json", vul: "la_vulgata.json", wyc: "enm_wycliffe.json", csl: "cu_elizabeth.json", syn: "ru_synodal.json", glk: "lv_gluck.json", zoh: "hy_zohrab.json", bak: "ka_bakar.json", kxii: "sv_karlxii.json", kie: "tr_kieffer.json" };
+const RV = allBooks("es_rv.json");
+const nonBlank = (b: string[][] | undefined) => (b ?? []).flatMap((ch, c) => ch.flatMap((t, v) => (t.trim() === "" ? [] : [String(c + 1) + ":" + String(v + 1)])));
+let lostRv = 0, wrongRv = 0, keyRv = 0, rowsRv = 0;
+for (const [id, f] of Object.entries(PARTNERS)) {
+  const X = allBooks(f);
+  for (let bk = 66; bk < Math.min(82, X.length); bk++) {
+    if (nonBlank(X[bk]).length === 0 || nonBlank(RV[bk]).length === 0) continue;
+    for (const [aId, A, bId, B] of [["rv", RV[bk], id, X[bk]], [id, X[bk], "rv", RV[bk]]] as const) {
+      const seenA = new Set<string>(), seenB = new Set<string>();
+      for (let c = 1; c <= A.length; c++) {
+        const rs = chapterRows(vm, bk, aId, c, A, [{ id: bId, book: B }]);
+        if (new Set(rs.map((r) => r.key)).size !== rs.length) keyRv += 1;
+        for (const r of rs) {
+          rowsRv += 1;
+          const a = r.a.kind === "text" ? r.a.refs : [];
+          const b = r.others[0].kind === "text" ? r.others[0].refs : [];
+          a.forEach((x) => seenA.add(String(x.c) + ":" + String(x.v)));
+          b.forEach((x) => seenB.add(String(x.c) + ":" + String(x.v)));
+          const want = a.flatMap((x) => positions(vm, aId, bId, bk, x.c, x.v)).map((x) => String(x.c) + ":" + String(x.v));
+          if (a.length > 0 && b.some((x) => !want.includes(String(x.c) + ":" + String(x.v)))) wrongRv += 1;
+        }
+      }
+      lostRv += nonBlank(A).filter((k) => !seenA.has(k)).length;
+      // A whole chapter only one of them has is not shown under a chapter of the other.
+      const chaptersOnlyB = new Set(B.map((_, i) => i + 1).filter((c) => !B[c - 1].some((_, v) => positions(vm, bId, aId, bk, c, v + 1).length > 0)));
+      const lostB = nonBlank(B).filter((k) => !seenB.has(k) && !chaptersOnlyB.has(Number(k.split(":")[0])));
+      if (lostB.length > 0 && process.env.HEXAPLA_SHOW_LOST === "1") console.log("  lost", aId, bId, bk, lostB.slice(0, 9));
+      lostRv += lostB.length;
+    }
+  }
+}
+eq("rv apocrypha beside ten others, both ways (" + String(rowsRv) + " rows): no verse lost", lostRv, 0);
+eq("rv apocrypha: every row holds what the pair table says", wrongRv, 0);
+eq("rv apocrypha: row keys unique", keyRv, 0);
+const TOB = 68;
+// Tobit 1: Reina has the Vulgate's 25 verses, the KJV 22 other ones.
+eq("rv Tobit 1 beside vul: verse for verse", brief(chapterRows(vm, TOB, "rv", 1, RV[TOB], [{ id: "vul", book: BOOKS.vul[TOB] }])), RV[TOB][0].map((_, i) => String(i + 1) + "|" + String(i + 1)));
+eq("rv alone: one row per verse", RV.slice(66).every((b, i) => b.every((ch, c) => chapterRows(vm, 66 + i, "rv", c + 1, b, []).length === ch.filter((t) => t.trim() !== "").length)), true);
+eq("rv Tobit 1:25 -> KJV 1:22 and back", [positions(vm, "rv", "kjv", TOB, 1, 25), positions(vm, "kjv", "rv", TOB, 1, 22)], [[{ c: 1, v: 22 }], positions(vm, "kjv", "rv", TOB, 1, 22)]);
+eq("control: without the pair table rv Tobit 1 beside vul goes wrong", (() => {
+  const { ["pair:rv:vul"]: _, ...without } = vm;
+  return JSON.stringify(brief(chapterRows(without, TOB, "rv", 1, RV[TOB], [{ id: "vul", book: BOOKS.vul[TOB] }]))) === JSON.stringify(RV[TOB][0].map((__, i) => String(i + 1) + "|" + String(i + 1)));
+})(), false);
 
 // Known-bad control: pairing without the other-translation overlap test (the
 // block rule) must diverge from the frozen reference somewhere.

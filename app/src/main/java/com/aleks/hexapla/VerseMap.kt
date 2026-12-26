@@ -17,7 +17,14 @@ import kotlinx.coroutines.withContext
    [kjvCh, kjvV0, kjvV1, transCh, transV0, transV1] (1-based).
    Equal-length runs pair verse-for-verse; unequal runs are blocks
    (all their verses correspond together); transV0 > transV1 marks an
-   omission. Anything not listed is identity. */
+   omission. Anything not listed is identity.
+
+   Pair tables: "pair:<a>:<b>" holds a's verses against b's directly,
+   same runs, b standing where the KJV stands. They are for a book two
+   translations do NOT both number near the KJV (the apocrypha of
+   Reina 1569: its Tobit is the Vulgate's, not the KJV's), where a
+   pivot through the KJV would lose or misplace verses. A book with an
+   empty list there is verse for verse alike. */
 object VerseMap {
 
     @Volatile
@@ -77,9 +84,33 @@ object VerseMap {
         return if (!matched) listOf(c to v) else out
     }
 
+    private fun hasPairs(id: String, book: Int) =
+        data?.any { (k, m) -> k.startsWith("pair:$id:") && m.containsKey(book) } == true
+
+    /** One translation's (chapter, verse) -> another's positions, 1-based:
+     *  by their own pair table if the book has one, else through the KJV. */
+    fun positions(from: String, to: String, book: Int, c: Int, v: Int): List<Pair<Int, Int>> {
+        if (from == to && hasPairs(from, book)) return listOf(c to v)
+        runs("pair:$from:$to", book)?.let { rs ->
+            for (r in rs) {
+                if (r[3] != c || r[4] > r[5] || v !in r[4]..r[5]) continue
+                if (r[2] - r[1] == r[5] - r[4]) return listOf(r[0] to r[1] + (v - r[4]))
+                return (r[1]..r[2]).map { r[0] to it }    // a block, or none
+            }
+            return listOf(c to v)
+        }
+        if (runs("pair:$to:$from", book) != null) return fromKjv("pair:$to:$from", book, c, v)
+        val (kc, kv) = toKjv(from, book, c, v)
+        return fromKjv(to, book, kc, kv)
+    }
+
     /** Convenience: joined text of a KJV reference in the given books. */
     fun textAt(id: String, books: List<Book>, book: Int, kc: Int, kv: Int): String =
-        fromKjv(id, book, kc, kv).mapNotNull { (c, v) ->
+        textOf(books, book, fromKjv(id, book, kc, kv))
+
+    /** Joined text of a translation's own positions. */
+    fun textOf(books: List<Book>, book: Int, at: List<Pair<Int, Int>>): String =
+        at.mapNotNull { (c, v) ->
             books.getOrNull(book)?.chapters?.getOrNull(c - 1)?.getOrNull(v - 1)
         }.filter { it.isNotBlank() }.joinToString(" ")
 }

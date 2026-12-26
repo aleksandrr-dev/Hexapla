@@ -94,10 +94,10 @@ fun BookmarksScreen(settings: AppSettings, openReader: () -> Unit) {
                     val mapped: Pair<Int, Int>? = remember(bm, settings.primaryId, loaded) {
                         if (bm.translationId == settings.primaryId) bm.chapter to bm.verse
                         else {
-                            val (kc, kv) = VerseMap.toKjv(
-                                bm.translationId, bm.book, bm.chapter + 1, bm.verse + 1
+                            VerseMap.positions(
+                                bm.translationId, settings.primaryId, bm.book,
+                                bm.chapter + 1, bm.verse + 1
                             )
-                            VerseMap.fromKjv(settings.primaryId, bm.book, kc, kv)
                                 .firstOrNull()?.let { (c, v) -> (c - 1) to (v - 1) }
                         }
                     }

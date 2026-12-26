@@ -71,7 +71,7 @@ Release signing: put a `keystore.properties` next to `settings.gradle.kts` (see 
 | Sveto pismo — Karadžić/Daničić, 1847/1865 | Serbian (Latin) | Full |
 | Dansk Bibel, 1819/1871 | Danish | Full |
 | Statenvertaling, 1637/1888 | Dutch | Full |
-| Reina-Valera, 1909 | Spanish | Full |
+| Reina-Valera, 1909 | Spanish | Full + 14 Apocrypha (Reina, 1569) |
 | Almeida — Bíblia Livre (TR) | Portuguese | Full |
 | Diodati, 1649/1885 | Italian | Full |
 | Károli Biblia, 1590/1908 | Hungarian | Full |

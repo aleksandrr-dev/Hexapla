@@ -1,6 +1,6 @@
 {
  "_comment": "SHA-256 baseline for scripture and scripture-adjacent assets. Verify with tools/check_asset_integrity.py. A diff you did not intend is damage, not drift — investigate before running --update.",
- "_note": "s67 2026-10-22: fr_martin.json Psalm 69/102/108/140 re-split (owner yes, fix_fr_martin_psalms.py --apply) on top of the 52-verse fix; is_thorlaks/versemap/th_kjv = committed HEAD",
+ "_note": "2026-12-25: en_kjv + en_kjv_strongs = 84c52f9 (Micah 7:12, Hebrews 10:34 margin notes only); is_thorlaks = 931d3cf (Exodus to Joshua added, 33 verses corrected, 5 book names, each compared verse by verse with the old baseline blob); versemap = rv and pair:rv:* added, the other 30 ids unchanged. All from the committed blobs. Before: s67 2026-10-22: fr_martin.json Psalm 69/102/108/140 re-split (owner yes, fix_fr_martin_psalms.py --apply) on top of the 52-verse fix; is_thorlaks/versemap/th_kjv = committed HEAD",
  "_files": 49,
  "files": {
   "bibles/ar_vandyck.json": {
@@ -36,12 +36,12 @@
    "bytes": 4284244
   },
   "bibles/en_kjv.json": {
-   "sha256": "d55fc5795a7da4eef7f3fe752ca5c49aa3fcee318de6dda4e88fd6b1a5be92be",
-   "bytes": 5290921
+   "sha256": "c6dcede5ce87b8bce184ffce5bf1d5c7489107960cf34794d533ff862e2f0e41",
+   "bytes": 5290918
   },
   "bibles/en_kjv_strongs.json": {
-   "sha256": "212129ebd4b9ede6c01ec8b0766f7620f64052f2c84363dc9354bf3e12f19389",
-   "bytes": 6440122
+   "sha256": "0c91f16ce818d72797d81da86c1b85272d4d88d1db5c1ef656a85d8e90595ed6",
+   "bytes": 6440047
   },
   "bibles/en_tyndale.json": {
    "sha256": "52ae2a3c587811e128689e3e8d8f350bd958e9faa346111014eb1c347ff99b4d",
@@ -96,8 +96,8 @@
    "bytes": 5915954
   },
   "bibles/is_thorlaks.json": {
-   "sha256": "302fa0bf3fcd3b626018dc198e5d7204c046b069bd05eafee78c473e0fef8726",
-   "bytes": 1163440
+   "sha256": "2f4e25ef354e634e80d620093eb634c478525298f79068384499d442ab7f61bc",
+   "bytes": 1851385
   },
   "bibles/it_diodati.json": {
    "sha256": "bbd840348d03320528cccbed6db75bc42ee4b3bf57e10eff0351a411d727ff03",
@@ -168,8 +168,8 @@
    "bytes": 3294360
   },
   "versemap.json": {
-   "sha256": "5fdad178cb4c0a4c1bfe390920604fd1066534f0b6d26cf7779c4a22220d45e4",
-   "bytes": 68132
+   "sha256": "d2a083a4513be5c7df90c68fa4ec215a58507f7924df1f0a027799d344894cf6",
+   "bytes": 175946
   },
   "red_letters.json": {
    "sha256": "80574581fff03aa736a23a2ba66c3bd7b82844494701bc1bb0e12ce461d05660",

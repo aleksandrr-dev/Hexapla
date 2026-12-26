@@ -1,0 +1,2 @@
+# The Bible texts are guarded byte for byte (tools/check_asset_integrity.py): no line-end conversion.
+app/src/main/assets/bibles/*.json -text

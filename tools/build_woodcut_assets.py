@@ -95,7 +95,8 @@ SLOT = dict({k: i for i, k in enumerate(OT_KEYS)}, **THOR_BOOK)
 SLOT.update({"3ezra": 66, "4ezra": 67, "tobit": 68, "judith": 69, "wisdomofsolomon": 70, "sirach": 71, "baruch": 72,
              "epistleofjeremiah": 73, "prayerofmanasses": 74, "1maccabees": 75, "2maccabees": 76, "3maccabees": 77,
              "additionstoesther": 78, "prayerofazariah": 79, "susanna": 80, "belandthedragon": 81})
-TEXTS = {"thl": THL_TEXT, "rv": os.path.join(ASSETS, "bibles", "es_rv.json")}
+TEXTS = {"thl": THL_TEXT, "rv": os.path.join(ASSETS, "bibles", "es_rv.json"),
+         "lut": os.path.join(ASSETS, "bibles", "de_luther.json"), "kxii": os.path.join(ASSETS, "bibles", "sv_karlxii.json")}
 
 
 def plan(crops_dir, exclude, allow_grew):
@@ -236,18 +237,24 @@ def save_ink(im, path):
     p.save(path, optimize=True, bits=4, transparency=bytes(i * 17 for i in range(16)))
 
 
-def write(crops_dir, ship, assets, set_id):
+def write(crops_dir, ship, assets, set_id, add=False):
+    """add: the set's present files and index entries stay as they are, only new verses are written"""
     out = os.path.join(assets, "woodcuts", set_id)
-    if os.path.isdir(out):
-        shutil.rmtree(out)
-    os.makedirs(out)
     index = {}
+    if add:
+        old = json.load(io.open(os.path.join(assets, "woodcuts.json"), encoding="utf-8")).get(set_id, {})
+        index = {k: list(v) for k, v in old.items()}
+        ship = [s for s in ship if "%d:%d" % (s[2], s[3]) not in old.get(str(s[1]), ())]
+        print("add: %d present stay, %d new" % (sum(map(len, old.values())), len(ship)))
+    elif os.path.isdir(out):
+        shutil.rmtree(out)
+    os.makedirs(out, exist_ok=add)
     for fn, book, c, v in ship:
         im = Image.open(os.path.join(crops_dir, fn))
         if im.size[1] > MAX_H:
             im = im.resize((max(1, round(im.size[0] * MAX_H / im.size[1])), MAX_H), Image.LANCZOS)
         fp = os.path.join(out, "%d_%d_%d.png" % (book, c, v))
-        if set_id == "kxii":        # shipped since 2026-09, files stay as they are
+        if set_id == "kxii" and not add:        # shipped since 2026-09, files stay as they are
             im.save(fp, optimize=True)
         else:
             save_ink(im, fp)
@@ -348,13 +355,14 @@ def selftest():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", choices=("kxii", "thl", "rv"), default="kxii")
+    ap.add_argument("--set", choices=("kxii", "thl", "rv", "lut"), default="kxii")
     ap.add_argument("--crops")
     ap.add_argument("--exclude", help="kxii: the look's excluded files")
     ap.add_argument("--allow-grew", default="")
     ap.add_argument("--ship", default="ship.json,ship2.json", help="thl: ship lists in --crops")
     ap.add_argument("--list", dest="final", help="thl / rv: json list of addressed crops (needs --crops)")
     ap.add_argument("--look-bad", help="with --list: file names the crop look refused, one per line")
+    ap.add_argument("--add", action="store_true", help="with --list: keep every picture the set has, only add verses")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     g = ap.parse_args()
@@ -362,14 +370,16 @@ def main():
         return selftest()
     if g.final:
         if not g.crops or g.set not in TEXTS:
-            ap.error("--list needs --crops and --set thl or rv")
+            ap.error("--list needs --crops and a --set of TEXTS")
         if g.apply and not g.look_bad:
             ap.error("--apply with --list needs --look-bad (the crop look must have run; an empty file is allowed)")
+        if g.set == "kxii" and not g.add:
+            ap.error("--set kxii --list needs --add (the shipped Apocrypha pictures stay)")
         crops = g.crops
         bad = {l.strip() for l in io.open(g.look_bad, encoding="utf-8")} - {""} if g.look_bad else set()
         ship, skip = plan_list(crops, json.load(io.open(g.final, encoding="utf-8")), bad, text=thl_text(TEXTS[g.set]))
-    elif g.set == "rv":
-        ap.error("--set rv needs --list")
+    elif g.set in ("rv", "lut"):
+        ap.error("--set %s needs --list" % g.set)
     elif g.set == "thl":
         crops = g.crops or THOR_DIR
         lists = [s.strip() for s in g.ship.split(",") if s.strip()]
@@ -398,7 +408,7 @@ def main():
     if not g.apply:
         print("DRY RUN - --apply writes %s/woodcuts/%s/ + the %s key of woodcuts.json" % (ASSETS, g.set, g.set))
         return 0
-    write(crops, ship, ASSETS, g.set)
+    write(crops, ship, ASSETS, g.set, add=g.add)
     return 1 if verify(ASSETS, g.set) else 0
 
 

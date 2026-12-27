@@ -26,7 +26,8 @@ FORMAT  partner -> book -> runs [partner ch, v0, v1, rv ch, v0, v1], as in verse
         the place of the KJV. An rv verse the partner lacks: [ch, a, a-1, rv ch, v0, v1], a = the partner
         verse before it. A partner verse rv lacks: rv v0 > v1. Empty list: the whole book is alike.
 
-A NEW PARTNER (the Luther apocrypha, when it ships): add it to FILES and run again. check_es_apoc_versemap.py
+The Luther apocrypha (lut) has tables of its own, also for rv: align_lut_apoc.py.
+A NEW PARTNER: add it to FILES and run again. check_es_apoc_versemap.py
 fails while a translation has apocrypha and no table here.
 
 Not possible in this map: pairs across BOOKS. Susanna 65 is Bel 1:1 in the KJV, Baruch 6 is a book of its own

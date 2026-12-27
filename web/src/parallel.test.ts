@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { chapterRows, type Row } from "./parallel.ts";
 import { chapterRows2 } from "./parallel_legacy.test-ref.ts";
-import { fromKjv, positions, toKjv, type VerseMapData } from "./versemap.ts";
+import { fromKjv, hasPairs, positions, toKjv, type VerseMapData } from "./versemap.ts";
 import { directionOf, dropCapEnd, opensChapter, woodcutCapEnd } from "./text.ts";
 
 const ASSETS = new URL("../../app/src/main/assets/", import.meta.url);
@@ -113,17 +113,20 @@ function asTwo(rows: Row[]): string {
 }
 let compared = 0;
 let differ = 0;
+let paired = 0;
 for (const [a, b] of [["kjv", "mei"], ["mei", "kjv"], ["kjv", "syn"], ["syn", "kjv"], ["wlc", "vul"], ["syn", "lut"]]) {
   const A = BOOKS[a];
   const B = BOOKS[b];
   for (let bk = 0; bk < Math.min(A.length, B.length); bk++) {
     for (let c = 1; c <= A[bk].length; c++) {
+      if (hasPairs(vm, b, bk)) { paired += 1; continue; } // Luther's apocrypha: pair tables, which the frozen copy does not know
       compared += 1;
       const want = JSON.stringify(chapterRows2(vm, bk, a, c, A[bk], b, B[bk]));
       if (asTwo(chapterRows(vm, bk, a, c, A[bk], [{ id: b, book: B[bk] }])) !== want) differ += 1;
     }
   }
 }
+eq("only Luther's apocrypha left out of that comparison", [paired > 0, paired < 160, hasPairs(vm, "lut", 65)], [true, true, false]);
 eq("two columns == frozen reference (" + String(compared) + " chapters)", differ, 0);
 eq("alone == frozen reference, Psalms (syn)", asTwo(chapterRows(vm, 18, "syn", 23, BOOKS.syn[18], [])), JSON.stringify(chapterRows2(vm, 18, "syn", 23, BOOKS.syn[18], null, null)));
 
@@ -163,11 +166,12 @@ const PARTNERS: Record<string, string> = { kjv: "en_kjv.json", vul: "la_vulgata.
 const RV = allBooks("es_rv.json");
 const nonBlank = (b: string[][] | undefined) => (b ?? []).flatMap((ch, c) => ch.flatMap((t, v) => (t.trim() === "" ? [] : [String(c + 1) + ":" + String(v + 1)])));
 let lostRv = 0, wrongRv = 0, keyRv = 0, rowsRv = 0;
-for (const [id, f] of Object.entries(PARTNERS)) {
+// Luther's apocrypha (lut) has tables of the same kind (tools/check_lut_apoc_versemap.py): the same test.
+for (const [pv, PV] of [["rv", RV], ["lut", BOOKS.lut]] as const) for (const [id, f] of Object.entries(PARTNERS)) {
   const X = allBooks(f);
   for (let bk = 66; bk < Math.min(82, X.length); bk++) {
-    if (nonBlank(X[bk]).length === 0 || nonBlank(RV[bk]).length === 0) continue;
-    for (const [aId, A, bId, B] of [["rv", RV[bk], id, X[bk]], [id, X[bk], "rv", RV[bk]]] as const) {
+    if (nonBlank(X[bk]).length === 0 || nonBlank(PV[bk]).length === 0) continue;
+    for (const [aId, A, bId, B] of [[pv, PV[bk], id, X[bk]], [id, X[bk], pv, PV[bk]]] as const) {
       const seenA = new Set<string>(), seenB = new Set<string>();
       for (let c = 1; c <= A.length; c++) {
         const rs = chapterRows(vm, bk, aId, c, A, [{ id: bId, book: B }]);

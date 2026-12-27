@@ -93,19 +93,20 @@ def line(pid, s, es, xx):
                       first(text(es, c, v)), first(text(xx, *to[0])) if to else "-"])
 
 
-def problems(vm, books, pins, only=None):
+def problems(vm, books, pins, only=None, pv="rv", pairs="es_apoc_pairs.json"):
+    """pv: the translation whose pair tables are checked (check_lut_apoc_versemap.py: lut)"""
     bad = []
-    rv = books["rv"]
-    src = json.loads((ROOT / "tools/es_apoc_pairs.json").read_text(encoding="utf-8"))
-    if set(k for k in vm if k.startswith("pair:")) != {"pair:rv:" + p for p in src}:
-        bad.append("pair tables in the map are not those of es_apoc_pairs.json")
-    if vm.get("rv") != {b: r for b, r in vm.get("pair:rv:kjv", {}).items() if r}:
+    rv = books[pv]
+    src = json.loads((ROOT / "tools" / pairs).read_text(encoding="utf-8"))
+    if set(k for k in vm if k.startswith("pair:" + pv + ":")) != {"pair:" + pv + ":" + p for p in src}:
+        bad.append("pair tables in the map are not those of " + pairs)
+    if pv == "rv" and vm.get("rv") != {b: r for b, r in vm.get("pair:rv:kjv", {}).items() if r}:
         bad.append("rv is not the KJV table")
     seen = []
     for pid, x in books.items():
-        if pid == "rv" or only and pid != only:
+        if pid == pv or only and pid != only:
             continue
-        table = vm.get("pair:rv:" + pid)
+        table = vm.get("pair:" + pv + ":" + pid)
         for b in range(66, min(len(x), len(rv))):
             if not has(x[b]) or not has(rv[b]):
                 if table is not None and str(b) in table:
@@ -154,7 +155,7 @@ def problems(vm, books, pins, only=None):
                             bad.append("%s %d: partner verse %d:%d -> rv %s, which is not there" % (pid, b, c, v, y))
                         elif (c, v) not in out_of(runs, *y):
                             bad.append("%s %d: partner verse %d:%d -> rv %s, but not back" % (pid, b, c, v, y))
-            if pid in ("kjv", "vul"):
+            if pv == "rv" and pid in ("kjv", "vul"):
                 seen += [line(pid, s, rv[b], x[b]) for s in sites(rv[b], x[b], runs, b)]
     if only is None or only in ("kjv", "vul"):
         want = [p for p in pins if only is None or p.startswith(only + "\t")]
@@ -182,21 +183,23 @@ def main():
     pins = SITES.read_text(encoding="utf-8").splitlines()
     bad = problems(vm, books, pins)
     for name in rest:
+        if name == "de_luther" and "pair:lut:rv" in vm:
+            continue                    # its own tables: check_lut_apoc_versemap.py
         x = load(name)
         if any(has(b) for b in x[66:]):
             bad.append("%s has apocrypha and no pair table with rv: add it to FILES here and in align_es_apoc.py" % name)
     if a.base:
         rel = (A / "versemap.json").relative_to(ROOT).as_posix()
         old = json.loads(subprocess.run(["git", "-C", str(ROOT), "show", a.base + ":" + rel], capture_output=True, check=True).stdout)
-        own = lambda k: k == "rv" or k.startswith("pair:rv:")
+        own = lambda k: k == "rv" or k.startswith("pair:rv:") or k.startswith("pair:lut:")
         d = sorted(k for k in set(old) | set(vm) if not own(k) and old.get(k) != vm.get(k))
         print("other ids: %d, changed against %s: %s" % (sum(not own(k) for k in vm), a.base, d or "none"))
         if d or any(own(k) for k in old) and a.base == "HEAD~0":
             bad += ["changed: " + k for k in d]
     for x in bad[:40]:
         print("  " + x)
-    n = sum(len(r) for k, t in vm.items() if k.startswith("pair:") for r in t.values())
-    print("%d pair tables, %d runs, %d pinned sites, %d problems" % (sum(k.startswith("pair:") for k in vm), n, len(pins), len(bad)))
+    n = sum(len(r) for k, t in vm.items() if k.startswith("pair:rv:") for r in t.values())
+    print("%d pair tables, %d runs, %d pinned sites, %d problems" % (sum(k.startswith("pair:rv:") for k in vm), n, len(pins), len(bad)))
     if bad or not a.selftest:
         return 1 if bad else 0
 

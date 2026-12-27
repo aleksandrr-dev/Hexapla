@@ -1107,6 +1107,13 @@ def main():
     out["rv"] = {b: rs for b, rs in pairs["kjv"].items() if rs}
     for partner, books in pairs.items():
         out["pair:rv:" + partner] = books
+    # Luther's apocrypha (lut, slots 68-81), the same way: tools/align_lut_apoc.py, checked by
+    # tools/check_lut_apoc_versemap.py; "lut" 66+ is its KJV table.
+    with open(os.path.join(HERE, "lut_apoc_pairs.json"), encoding="utf-8") as f:
+        lut_pairs = json.load(f)
+    out["lut"].update((b, runs) for b, runs in lut_pairs["kjv"].items() if runs)
+    for partner, books in lut_pairs.items():
+        out["pair:lut:" + partner] = books
 
     if incomplete:
         print("")

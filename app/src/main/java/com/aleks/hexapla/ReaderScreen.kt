@@ -96,6 +96,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -312,7 +314,7 @@ fun ReaderScreen(settings: AppSettings) {
     var initials by remember { mutableStateOf<Map<String, Map<Int, List<Set<Int>>>>?>(null) }
     LaunchedEffect(Unit) { initials = Initials.load(context) }
     // The print's own initials, cut from the scans (Karl XII 1703).
-    var woodcuts by remember { mutableStateOf<Map<String, Map<Int, Set<String>>>?>(null) }
+    var woodcuts by remember { mutableStateOf<Map<String, Map<Int, Map<String, Int>>>?>(null) }
     LaunchedEffect(Unit) { woodcuts = Woodcuts.load(context) }
 
     // Strong's overlay: tagged KJV text used for display only.
@@ -621,7 +623,7 @@ fun ReaderScreen(settings: AppSettings) {
                     // A MID-chapter printed initial (verse 1 already gets one).
                     val primaryInitial = i != 0 &&
                         (Initials.has(initials, settings.primaryId, book, chapter, i) ||
-                            Woodcuts.has(woodcuts, settings.primaryId, book, chapter, i))
+                            Woodcuts.hasAtStart(woodcuts, settings.primaryId, book, chapter, i))
                     // The woodcut itself, drawn in place of the letter.
                     val primaryWoodcut = Woodcuts.bitmap(context, woodcuts, settings.primaryId, book, chapter, i)
                     val tagged = strongsBooks?.getOrNull(book)?.chapters
@@ -707,7 +709,7 @@ fun ReaderScreen(settings: AppSettings) {
                             // its verse 1 opens a cap only on row 0 (as on web).
                             val secondInitial = i != 0 && secondPos.second != 1 &&
                                 (Initials.has(initials, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1) ||
-                                    Woodcuts.has(woodcuts, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1))
+                                    Woodcuts.hasAtStart(woodcuts, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1))
                             val secondWoodcut = Woodcuts.bitmap(context, woodcuts, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1)
                             if (settings.splitHorizontal) {
                                 Row(Modifier.fillMaxWidth()) {
@@ -1322,7 +1324,7 @@ private fun VerseText(
     showNumber: Boolean = true,
     dropCap: Boolean = false,
     keepNumber: Boolean = false,
-    woodcut: ImageBitmap? = null,
+    woodcut: Woodcuts.Initial? = null,
     onLongPress: (() -> Unit)? = null,
     onMargin: (() -> Unit)? = null
 ) {
@@ -1428,27 +1430,54 @@ private fun VerseText(
         secondary -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onBackground
     }
-    val capEnd = if (!dropCap) -1 else if (woodcut != null) woodcutCapEnd(annotated.text) else dropCapEnd(annotated.text)
+    val startImage = woodcut?.takeIf { it.offset == 0 }?.image
+    val splitCut = woodcut?.takeIf {
+        taggedText == null && onWord == null && onWordIndexed == null &&
+            textIsRtl(text) == false && it.offset in 1 until text.length &&
+            text[it.offset - 1].isWhitespace() && text[it.offset].isUpperCase()
+    }
+    val splitEnd = splitCut?.let { dropCapEnd(text.substring(it.offset)) } ?: -1
+    val verseStyle = TextStyle(
+        fontSize = fontSize.sp, lineHeight = (fontSize * 1.45f).sp,
+        fontFamily = fontFamily, color = textColor
+    )
+    val numberLabel = localDigits("$number")
+    if (splitCut != null && splitEnd > 0) {
+        val start = splitCut.offset
+        val markInitial = spokenRange != null && spokenRange.first >= 0 &&
+            spokenRange.first <= spokenRange.last && spokenRange.last <= text.length &&
+            spokenRange.first < start + splitEnd && spokenRange.last > start
+        val initialBackground = if (markInitial) markColor.copy(alpha = 0.35f) else Color.Transparent
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(rowModifier) {
+                Row {
+                    if (showNumber) VerseNumber(numberLabel, fontSize)
+                    Text(annotated.subSequence(0, start), style = verseStyle)
+                }
+                DropCapText(
+                    annotated.subSequence(start, annotated.length), splitEnd, verseStyle,
+                    markColor, image = splitCut.image, announceInitial = true,
+                    initialBackground = initialBackground
+                )
+            }
+        }
+        return
+    }
+    val capEnd = when {
+        !dropCap -> -1
+        startImage != null -> woodcutCapEnd(annotated.text)
+        else -> dropCapEnd(annotated.text)
+    }
     if (capEnd > 0) {
-        val capStyle = TextStyle(
-            fontSize = fontSize.sp, lineHeight = (fontSize * 1.45f).sp,
-            fontFamily = fontFamily, color = textColor
-        )
         val capColor = if (red) redColor else MaterialTheme.colorScheme.primary
         // A chapter's initial stands in for the verse number, as in print; a
         // MID-chapter one keeps its number beside it (Karl XII 1703 does).
         if (keepNumber && showNumber) {
             Row(rowModifier) {
-                Text(
-                    localDigits("$number"),
-                    fontSize = (fontSize * 0.65f).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 6.dp, top = 2.dp)
-                )
-                DropCapText(annotated, capEnd, capStyle, capColor, Modifier.weight(1f), image = woodcut)
+                VerseNumber(numberLabel, fontSize)
+                DropCapText(annotated, capEnd, verseStyle, capColor, Modifier.weight(1f), image = startImage)
             }
-        } else DropCapText(annotated, capEnd, capStyle, capColor, modifier = rowModifier, image = woodcut)
+        } else DropCapText(annotated, capEnd, verseStyle, capColor, modifier = rowModifier, image = startImage)
         return
     }
     // A verse is laid out in its OWN direction, not the UI's: a Persian verse
@@ -1456,27 +1485,23 @@ private fun VerseText(
     // flush left (owner's phone, 2026-09-24); English under a Persian UI is
     // the mirror case. No strong letter (blank verse) keeps the UI direction.
     val dir = directionOf(text)
-    val numberLabel = localDigits("$number")
     CompositionLocalProvider(LocalLayoutDirection provides dir) {
         Row(rowModifier) {
-            if (showNumber) {
-                Text(
-                    numberLabel,
-                    fontSize = (fontSize * 0.65f).sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(end = 6.dp, top = 2.dp)
-                )
-            }
-            Text(
-                annotated,
-                fontSize = fontSize.sp,
-                lineHeight = (fontSize * 1.45f).sp,
-                fontFamily = fontFamily,
-                color = textColor
-            )
+            if (showNumber) VerseNumber(numberLabel, fontSize)
+            Text(annotated, style = verseStyle)
         }
     }
+}
+
+@Composable
+private fun VerseNumber(label: String, fontSize: Float) {
+    Text(
+        label,
+        fontSize = (fontSize * 0.65f).sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(end = 6.dp, top = 2.dp)
+    )
 }
 
 /** Layout direction for a run of text: its own, else the UI's. */
@@ -1561,12 +1586,18 @@ private fun DropCapText(
     style: TextStyle,
     capColor: Color,
     modifier: Modifier = Modifier,
-    image: ImageBitmap? = null
+    image: ImageBitmap? = null,
+    announceInitial: Boolean = false,
+    initialBackground: Color = Color.Transparent
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     if (image != null) {
-        WoodcutDropCap(annotated.subSequence(capEnd, annotated.length), image, style, modifier)
+        WoodcutDropCap(
+            annotated.subSequence(capEnd, annotated.length), image, style, modifier,
+            if (announceInitial) annotated.text.substring(0, capEnd) else null,
+            initialBackground
+        )
         return
     }
     val capStyle = style.copy(
@@ -1627,7 +1658,9 @@ private fun WoodcutDropCap(
     body: AnnotatedString,
     image: ImageBitmap,
     style: TextStyle,
-    modifier: Modifier = Modifier
+    modifier: Modifier,
+    initial: String?,
+    initialBackground: Color
 ) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -1652,7 +1685,10 @@ private fun WoodcutDropCap(
         Box(Modifier.heightIn(min = with(density) { capH.toDp() })) {
             Image(
                 image, contentDescription = null,
-                modifier = Modifier.size(with(density) { capW.toDp() }, with(density) { capH.toDp() }),
+                modifier = Modifier
+                    .size(with(density) { capW.toDp() }, with(density) { capH.toDp() })
+                    .background(initialBackground)
+                    .then(if (initial == null) Modifier else Modifier.semantics { text = AnnotatedString(initial) }),
                 contentScale = ContentScale.FillBounds,
                 colorFilter = ColorFilter.tint(style.color)
             )

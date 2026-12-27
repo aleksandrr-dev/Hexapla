@@ -220,6 +220,7 @@ a:hover { color: var(--lea); }
    the dark theme. */
 .dropcap.wc img { display: inline-block; height: 0.91em; width: auto; vertical-align: top; }
 .dropcap.wc.one img { vertical-align: baseline; }
+.wc-body { display: flow-root; clear: inline-start; }
 :root[data-theme="dark"] .dropcap.wc img { filter: invert(0.88); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .dropcap.wc img { filter: invert(0.88); }
@@ -293,7 +294,7 @@ a:hover { color: var(--lea); }
 .row.play { background: color-mix(in srgb, var(--ox) 9%, transparent); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--ox) 55%, transparent); }
 .row.play[dir="rtl"] { box-shadow: inset -3px 0 0 color-mix(in srgb, var(--ox) 55%, transparent); }
 .row.play.sel { background: var(--sv); box-shadow: inset 3px 0 0 var(--ox); }
-mark.word { background: color-mix(in srgb, var(--ox) 24%, transparent); color: inherit; border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--ox) 24%, transparent); }
+mark.word, .dropcap.wc.word { background: color-mix(in srgb, var(--ox) 24%, transparent); color: inherit; border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--ox) 24%, transparent); }
 /* The one-time iOS «Add to Home Screen» hint (install.ts). */
 .a2hs {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 7;

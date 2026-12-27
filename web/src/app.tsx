@@ -18,7 +18,7 @@ import { Fragment } from "preact";
 import type { JSX } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { loadBook, loadBooksIndex, loadInterlinear, loadManifest, loadStrongsBook, loadStrongsLexicon, loadVersemap, loadWebster, loadInitials, loadWoodcuts, loadRubrics, woodcutUrl, type InitialsData, type WoodcutData } from "./data";
+import { loadBook, loadBooksIndex, loadInterlinear, loadManifest, loadStrongsBook, loadStrongsLexicon, loadVersemap, loadWebster, loadInitials, loadWoodcuts, loadRubrics, woodcutOffset, woodcutUrl, type InitialsData, type WoodcutData } from "./data";
 import { dataLang, decode as decodeMorph, isOriginal, tokens as interTokens, word as interWord } from "./interlinear";
 import { afterCap, lexiconLang, mergeLexicon, shown as shownSegs, shownNumber, shownText, subline, type Lexicon, type Seg } from "./strongs";
 import { chapterRows, type Row, type Side } from "./parallel";
@@ -203,11 +203,12 @@ function Icon({ d, size = 22 }: { d: JSX.Element; size?: number }) {
 function marked(text: string, from: number, m: [number, number] | null): preact.ComponentChildren {
   if (m === null || m[1] <= from || m[0] >= text.length) return text.slice(from);
   const s = Math.max(m[0], from);
+  const e = Math.min(m[1], text.length);
   return (
     <>
       {text.slice(from, s)}
-      <mark class="word">{text.slice(s, m[1])}</mark>
-      {text.slice(m[1])}
+      <mark class="word">{text.slice(s, e)}</mark>
+      {text.slice(e)}
     </>
   );
 }
@@ -264,21 +265,42 @@ function interWords(text: string, from: number, onWord: (i: number, w: string) =
   return out;
 }
 
-function VerseText({ text, lang, cap, cls, word = null, after = null, segs = null, onId, inter, img = null }: { text: string; lang: string; cap: boolean; cls: string; word?: [number, number] | null; after?: JSX.Element | null; segs?: Seg[] | null; onId?: (id: string) => void; inter?: (i: number, w: string) => void; img?: string | null }) {
+type Woodcut = { url: string; offset: number };
+
+function VerseText({ text, lang, cap, cls, word = null, after = null, segs = null, onId, inter, cut = null }: { text: string; lang: string; cap: boolean; cls: string; word?: [number, number] | null; after?: JSX.Element | null; segs?: Seg[] | null; onId?: (id: string) => void; inter?: (i: number, w: string) => void; cut?: Woodcut | null }) {
+  const img = cut?.offset === 0 ? cut.url : null;
   // A woodcut drop cap (the print's own initial, cut from the scan) draws
   // the image in place of the letter; the letter stays for screen readers.
   const capBody = (s: string) => (img !== null ? <img src={img} alt="" /> : s);
   const capCls = img !== null ? "dropcap wc" : "dropcap";
+  const dir = directionOf(text) ?? undefined;
+  const start = cut?.offset ?? 0;
+  const initialEnd = start > 0 && start < text.length && dir === "ltr" &&
+    (segs === null || onId === undefined) && inter === undefined &&
+    /\s/u.test(text[start - 1]) && /\p{Lu}/u.test(text[start])
+    ? dropCapEnd(text.slice(start))
+    : -1;
+  const src = initialEnd > 0 ? cut?.url ?? null : null;
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  useEffect(() => {
+    setLoadedSrc(null);
+    if (src === null) return;
+    const image = new Image();
+    image.onload = () => setLoadedSrc(src);
+    image.src = src;
+    return () => { image.onload = null; };
+  }, [src]);
+  const split = src !== null && loadedSrc === src;
   // A one-line verse 1 raises its cap (dropcap.ts); re-fit on every reflow.
   const capRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const vt = capRef.current;
-    if (vt === null || !cap) return;
+    if (vt === null || (!cap && !split)) return;
     fitCap(vt);
     const ro = new ResizeObserver(() => fitCap(vt));
     ro.observe(vt);
     return () => ro.disconnect();
-  }, [cap, text, segs, word]);
+  }, [cap, split, src, text, segs, word]);
   if (segs !== null && onId !== undefined) {
     // Word ranges index the plain text; the tagged text shows none (Android).
     const plain = shownText(segs);
@@ -299,11 +321,27 @@ function VerseText({ text, lang, cap, cls, word = null, after = null, segs = nul
       </div>
     );
   }
-  const dir = directionOf(text) ?? undefined;
   const end = cap ? (img !== null ? woodcutCapEnd(text) : dropCapEnd(text)) : -1;
   const c = cls + (isCjk(lang) ? " cjk" : "");
   // A sounding word wins: the verse being read shows its highlight, not taps.
   const body = (from: number) => (inter !== undefined && word === null ? interWords(text, from, inter) : marked(text, from, word));
+  if (split) {
+    const stop = start + initialEnd;
+    const markInitial = word !== null && word[0] < stop && word[1] > start;
+    return (
+      <div class={c} lang={lang} dir={dir}>
+        <div>{marked(text.slice(0, start), 0, word)}</div>
+        <div ref={capRef} class="wc-body">
+          <span class={"dropcap wc" + (markInitial ? " word" : "")}>
+            <span class="sr">{text.slice(start, stop)}</span>
+            <img src={src} alt="" aria-hidden="true" draggable={false} onError={() => setLoadedSrc(null)} />
+          </span>
+          {marked(text, stop, word)}
+          {after}
+        </div>
+      </div>
+    );
+  }
   if (end < 0) {
     return (
       <div class={c} lang={lang} dir={dir}>
@@ -331,7 +369,7 @@ interface Sounding {
   word: [number, number] | null;
 }
 
-function SideText({ side, lang, cls, chapter, showNum, noCap = false, hl = null, margin, strongs, inter, initial, woodcut }: { side: Side; lang: string; cls: string; chapter: number; showNum: boolean; noCap?: boolean; hl?: Sounding | null; margin?: MarginFn; strongs?: StrongsFn; inter?: InterFn; initial?: (r: Ref) => boolean; woodcut?: (r: Ref) => string | null }) {
+function SideText({ side, lang, cls, chapter, showNum, noCap = false, hl = null, margin, strongs, inter, initial, woodcut }: { side: Side; lang: string; cls: string; chapter: number; showNum: boolean; noCap?: boolean; hl?: Sounding | null; margin?: MarginFn; strongs?: StrongsFn; inter?: InterFn; initial?: (r: Ref) => boolean; woodcut?: (r: Ref) => Woodcut | null }) {
   if (side.kind === "gap") return null;
   return (
     <>
@@ -342,12 +380,12 @@ function SideText({ side, lang, cls, chapter, showNum, noCap = false, hl = null,
         // does (Karl XII 1703); a column's own verse 1 elsewhere never caps.
         const mid = !noCap && !opens && r.v !== 1 && initial !== undefined && initial(r);
         const cap = opens || mid;
-        const img = cap && woodcut !== undefined ? woodcut(r) : null;
+        const cut = woodcut?.(r) ?? null;
         const word = hl !== null && hl.c === r.c && hl.v === r.v ? hl.word : null;
         return (
           <div class="vpart" key={String(r.c) + ":" + String(r.v)}>
             {showNum && !opens && <span class="inum">{refLabel([r], chapter)}</span>}
-            <VerseText text={t} lang={lang} cap={cap} cls={cls} word={word} after={margin === undefined ? null : margin(r)} segs={strongs === undefined ? null : strongs.at(r)} onId={strongs?.open} inter={inter === undefined ? undefined : (w, word) => inter(r, w, word)} img={img} />
+            <VerseText text={t} lang={lang} cap={cap} cls={cls} word={word} after={margin === undefined ? null : margin(r)} segs={strongs === undefined ? null : strongs.at(r)} onId={strongs?.open} inter={inter === undefined ? undefined : (w, word) => inter(r, w, word)} cut={cut?.offset === 0 && !cap ? null : cut} />
           </div>
         );
       })}
@@ -1340,11 +1378,15 @@ export function App() {
             const chs = initials?.[c.id]?.[String(route.book)];
             const wc = woodcuts?.[c.id]?.[String(route.book)];
             if (chs === undefined && wc === undefined) return undefined;
-            return (x: Ref) => chs?.[x.c - 1]?.includes(x.v - 1) === true || wc?.includes(String(x.c) + ":" + String(x.v)) === true;
+            return (x: Ref) => chs?.[x.c - 1]?.includes(x.v - 1) === true || woodcutOffset(wc, x.c, x.v) === 0;
           };
-          const woodcutOf = (c: Col): ((x: Ref) => string | null) | undefined => {
+          const woodcutOf = (c: Col): ((x: Ref) => Woodcut | null) | undefined => {
             const wc = woodcuts?.[c.id]?.[String(route.book)];
-            return wc === undefined ? undefined : (x: Ref) => (wc.includes(String(x.c) + ":" + String(x.v)) ? woodcutUrl(c.id, route.book, x.c, x.v) : null);
+            if (wc === undefined) return undefined;
+            return (x: Ref) => {
+              const offset = woodcutOffset(wc, x.c, x.v);
+              return offset === null ? null : { url: woodcutUrl(c.id, route.book, x.c, x.v), offset };
+            };
           };
           // A verse number inside a cell only where that column's verses
           // differ from the row's own numbering.

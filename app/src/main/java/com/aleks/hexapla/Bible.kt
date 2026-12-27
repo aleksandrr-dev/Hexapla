@@ -636,18 +636,22 @@ object Initials {
 
 /* ---------------- Woodcut initials ----------------
    The print's own initials cut from the scans (tools/build_woodcut_assets.py):
-   assets/woodcuts.json {id: {"<book>": ["c:v", ...]}} (1-based, the column's
+   assets/woodcuts.json {id: {"<book>": ["c:v", "c:v:offset", ...]}} (1-based, the column's
    own versification) and assets/woodcuts/<id>/<book>_<c>_<v>.png, black ink
    on alpha - tinted to the text colour when drawn. Same files as the web. */
 
 object Woodcuts {
-    private var cache: Map<String, Map<Int, Set<String>>>? = null
+    data class Initial(val image: androidx.compose.ui.graphics.ImageBitmap, val offset: Int)
+
+    // Offset indexes the cleaned verse in UTF-16 units; omitted means a verse-opening cut.
+    private val entry = Regex("[1-9][0-9]*:[1-9][0-9]*(?::[1-9][0-9]*)?")
+    private var cache: Map<String, Map<Int, Map<String, Int>>>? = null
     private val initMutex = Mutex()
     private val bitmaps = HashMap<String, androidx.compose.ui.graphics.ImageBitmap?>()
 
-    suspend fun load(context: Context): Map<String, Map<Int, Set<String>>> = initMutex.withLock {
+    suspend fun load(context: Context): Map<String, Map<Int, Map<String, Int>>> = initMutex.withLock {
         cache ?: withContext(Dispatchers.IO) {
-            val out = HashMap<String, Map<Int, Set<String>>>()
+            val out = HashMap<String, Map<Int, Map<String, Int>>>()
             val o = try {
                 org.json.JSONObject(context.assets.open("woodcuts.json").readBytes().toString(Charsets.UTF_8))
             } catch (e: java.io.IOException) {
@@ -655,10 +659,18 @@ object Woodcuts {
             }
             if (o != null) for (id in o.keys()) {
                 val books = o.getJSONObject(id)
-                val m = HashMap<Int, Set<String>>()
+                val m = HashMap<Int, Map<String, Int>>()
                 for (k in books.keys()) {
                     val arr = books.getJSONArray(k)
-                    m[k.toInt()] = (0 until arr.length()).map { arr.getString(it) }.toSet()
+                    val offsets = LinkedHashMap<String, Int>()
+                    for (i in 0 until arr.length()) {
+                        val raw = arr.optString(i)
+                        if (!entry.matches(raw)) continue
+                        val parts = raw.split(':')
+                        val offset = if (parts.size == 2) 0 else parts[2].toIntOrNull() ?: continue
+                        offsets.putIfAbsent("${parts[0]}:${parts[1]}", offset)
+                    }
+                    m[k.toInt()] = offsets
                 }
                 out[id] = m
             }
@@ -666,19 +678,19 @@ object Woodcuts {
         }.also { cache = it }
     }
 
-    /** True when (chapter, verse), both 0-based, has a woodcut. */
-    fun has(all: Map<String, Map<Int, Set<String>>>?, id: String, book: Int, chapter: Int, verse: Int) =
-        all?.get(id)?.get(book)?.contains("${chapter + 1}:${verse + 1}") == true
+    /** True when the chapter and verse (both 0-based) have a verse-opening woodcut. */
+    fun hasAtStart(all: Map<String, Map<Int, Map<String, Int>>>?, id: String, book: Int, chapter: Int, verse: Int) =
+        all?.get(id)?.get(book)?.get("${chapter + 1}:${verse + 1}") == 0
 
     /** The woodcut for (chapter, verse), both 0-based, or null. A few KB each,
      *  decoded once and kept. */
     fun bitmap(
-        context: Context, all: Map<String, Map<Int, Set<String>>>?,
+        context: Context, all: Map<String, Map<Int, Map<String, Int>>>?,
         id: String, book: Int, chapter: Int, verse: Int
-    ): androidx.compose.ui.graphics.ImageBitmap? {
-        if (!has(all, id, book, chapter, verse)) return null
+    ): Initial? {
+        val offset = all?.get(id)?.get(book)?.get("${chapter + 1}:${verse + 1}") ?: return null
         val path = "woodcuts/$id/${book}_${chapter + 1}_${verse + 1}.png"
-        return synchronized(bitmaps) {
+        val image = synchronized(bitmaps) {
             bitmaps.getOrPut(path) {
                 try {
                     context.assets.open(path).use {
@@ -689,6 +701,7 @@ object Woodcuts {
                 }
             }
         }
+        return image?.let { Initial(it, offset) }
     }
 }
 

@@ -97,10 +97,24 @@ export function loadInitials(): Promise<InitialsData> {
 }
 
 /** `data/woodcuts.json` — the print's own initials cut from the scans
- *  (tools/build_woodcut_assets.py), `{id: {"<book>": ["c:v", ...]}}`, 1-based,
+ *  (tools/build_woodcut_assets.py), `{id: {"<book>": ["c:v", "c:v:offset", ...]}}`, 1-based,
  *  in the translation's own versification; each key has an image at
  *  {@link woodcutUrl}. Android reads the same files from assets/woodcuts/. */
 export type WoodcutData = Record<string, Record<string, string[]>>;
+
+/** Position in the cleaned verse (UTF-16). A bare address is a verse-opening cut. */
+export function woodcutOffset(entries: string[] | undefined, c: number, v: number): number | null {
+  const address = String(c) + ":" + String(v);
+  for (const entry of entries ?? []) {
+    if (entry === address) return 0;
+    if (typeof entry !== "string" || !entry.startsWith(address + ":")) continue;
+    const suffix = entry.slice(address.length + 1);
+    if (!/^[1-9][0-9]*$/.test(suffix)) continue;
+    const offset = Number(suffix);
+    if (offset <= 2147483647) return offset;
+  }
+  return null;
+}
 export function loadWoodcuts(): Promise<WoodcutData> {
   return fetchJson<WoodcutData>("data/woodcuts.json");
 }

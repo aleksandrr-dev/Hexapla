@@ -45,14 +45,15 @@ INPUT (thl)
     woodcut there would eat a real letter, so it keeps its letter drop cap.
 
 INPUT (--list, lane WC2: whole Bible + Apocrypha of thl, and rv)
-    a json list of rows {book: key or 0-based slot, ch, v, file}; every row was
+    a json list of rows {book: key or 0-based slot, ch, v, file} or
+    {book, addr: "c:v:offset", file}; offsets use cleaned UTF-16 text. Every row was
     addressed by two witnesses (wc1/finish_thl.py, wc1/es_final.py). --look-bad:
     file names (one per line) the crop look refused. The same gates as thl:
     one file per verse, one verse per file, TEXT GATE on the shipped text.
 
 OUTPUT (--apply)
     app/src/main/assets/woodcuts/<set>/<book>_<c>_<v>.png   height <= MAX_H px
-    app/src/main/assets/woodcuts.json   {"<set>": {"<book>": ["c:v", ...]}, ...}
+    app/src/main/assets/woodcuts.json   {"<set>": {"<book>": ["c:v", "c:v:offset", ...]}, ...}
     Only this set's dir and key are replaced; the other sets' entries stay.
     (book = the 0-based book index initials.json uses; c, v 1-based, the
     column's own versification). build_web_data.py --aux copies both.
@@ -69,11 +70,14 @@ import argparse
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 
 from PIL import Image
+
+from build_web_data import strip_notes
 
 REPO = os.environ.get("HEXAPLA_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(REPO, "app", "src", "main", "assets")
@@ -149,8 +153,51 @@ def thl_text(path=THL_TEXT):
     return get
 
 
-def text_gate(t):
+def parse_address(addr):
+    """Return (chapter, verse, offset) from a canonical index entry."""
+    if not isinstance(addr, str) or not re.fullmatch(r"[1-9][0-9]*:[1-9][0-9]*(?::[1-9][0-9]*)?", addr):
+        raise ValueError("bad woodcut address %r" % (addr,))
+    fields = [int(s) for s in addr.split(":")]
+    if len(fields) == 2:
+        fields.append(0)
+    if fields[2] > 2147483647:
+        raise ValueError("offset exceeds reader range: %s" % addr)
+    return tuple(fields)
+
+
+def read_index(assets):
+    path = os.path.join(assets, "woodcuts.json")
+    if not os.path.exists(path):
+        return {}
+    with io.open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def indexed_addresses(index):
+    """Map by book and c:v, rejecting duplicates even at different offsets."""
+    addresses = {}
+    for book, entries in index.items():
+        for addr in entries:
+            c, v, offset = parse_address(addr)
+            key = (int(book), c, v)
+            if key in addresses:
+                raise ValueError("duplicate woodcut address %s:%d:%d" % key)
+            addresses[key] = offset
+    return addresses
+
+
+def text_gate(t, offset=0):
     """None when a woodcut may replace this verse's first letter, else why not."""
+    if offset:
+        clean = strip_notes(t or "")
+        prefix = clean.encode("utf-16-le")[:2 * offset]
+        try:
+            pos = len(prefix.decode("utf-16-le"))
+        except UnicodeDecodeError:
+            return "offset splits a UTF-16 character"
+        if pos >= len(clean) or not clean[pos - 1].isspace() or not clean[pos].isupper():
+            return "offset must point to a capital after whitespace"
+        return None
     t = (t or "").lstrip()
     if not t:
         return "no verse text"
@@ -161,7 +208,7 @@ def text_gate(t):
     return "text opens lowercase %r: the woodcut would eat a letter" % t[:12]
 
 
-def plan_thor(crops_dir, ship_files, text=None):
+def plan_thor(crops_dir, ship_files, text=None, existing=None):
     """thl: ship lists -> (ship [(file, book, c, v)], skip [(file, why)])"""
     bad = thor_look(crops_dir)
     if os.environ.get("HEXAPLA_WOODCUT_BAD") == "1":
@@ -169,62 +216,54 @@ def plan_thor(crops_dir, ship_files, text=None):
     rows = []
     for sf in ship_files:
         rows += json.load(io.open(os.path.join(crops_dir, sf), encoding="utf-8"))
-    by_addr, by_file = {}, {}
+    # The two legacy lists can contain the same row. Different rows for
+    # the same book/chapter/verse still compete, whatever their offsets.
+    unique = {}
     for r in rows:
-        by_addr.setdefault((r["book"], r["addr"]), set()).add(r["file"])
-        by_file.setdefault(r["file"], set()).add((r["book"], r["addr"]))
-    ship, skip, done = [], [], set()
-    for r in rows:
-        fn, k = r["file"], (r["book"], r["addr"])
-        if (fn, k) in done:
-            continue
-        done.add((fn, k))
-        if r["book"] not in THOR_BOOK:
-            skip.append((fn, "unknown book key %r" % r["book"]))
-        elif fn in bad:
-            skip.append((fn, "look " + bad[fn]))
-        elif len(by_addr[k]) > 1 and os.environ.get("HEXAPLA_WOODCUT_BAD") != "1":
-            skip.append((fn, "%s %s claimed by %d files" % (r["book"], r["addr"], len(by_addr[k]))))
-        elif len(by_file[fn]) > 1 and os.environ.get("HEXAPLA_WOODCUT_BAD") != "1":
-            skip.append((fn, "one file under %d addresses" % len(by_file[fn])))
-        elif not os.path.exists(os.path.join(crops_dir, fn)):
-            skip.append((fn, "crop file missing"))
-        else:
-            c, v = (int(x) for x in r["addr"].split(":"))
-            why = text_gate(text(THOR_BOOK[r["book"]], c, v)) if text is not None else None
-            if why:
-                skip.append((fn, why))
-            else:
-                ship.append((fn, THOR_BOOK[r["book"]], c, v))
+        unique.setdefault((r["book"], r["addr"], r["file"]), r)
+    eligible = [r for r in unique.values() if r["book"] in THOR_BOOK]
+    ship, skip = plan_list(crops_dir, eligible, bad, text, existing)
+    skip.extend((r["file"], "unknown book key %r" % r["book"])
+                for r in unique.values() if r["book"] not in THOR_BOOK)
     return ship, skip
 
 
-def plan_list(crops_dir, rows, bad=frozenset(), text=None):
-    """--list: rows {book, ch, v, file} -> (ship [(file, slot, c, v)], skip [(file, why)])"""
+def plan_list(crops_dir, rows, bad=frozenset(), text=None, existing=None):
+    """Plan addressed rows, preserving vetted offsets when the list omits them."""
     broken = os.environ.get("HEXAPLA_WOODCUT_BAD") == "1"
-    by_addr, by_file, ship, skip = {}, {}, [], []
+    existing = existing or {}
+    by_addr, by_file, ship, skip, parsed = {}, {}, [], [], []
     for r in rows:
-        by_addr.setdefault((r["book"], r["ch"], r["v"]), set()).add(r["file"])
-        by_file.setdefault(r["file"], set()).add((r["book"], r["ch"], r["v"]))
-    for r in rows:
-        fn, b = r["file"], r["book"]
-        slot = b if isinstance(b, int) else SLOT.get(b)
+        fn, book = r["file"], r["book"]
+        slot = book if isinstance(book, int) else SLOT.get(book)
         if slot is None:
-            skip.append((fn, "unknown book key %r" % b))
-        elif fn in bad and not broken:
+            skip.append((fn, "unknown book key %r" % book))
+            continue
+        try:
+            addr = r["addr"] if "addr" in r else "%s:%s" % (r["ch"], r["v"])
+            c, v, offset = parse_address(addr)
+        except (ValueError, KeyError) as exc:
+            skip.append((fn, str(exc)))
+            continue
+        key = (slot, c, v)
+        parsed.append((fn, key, offset or existing.get(key, 0)))
+        by_addr[key] = by_addr.get(key, 0) + 1
+        by_file.setdefault(fn, set()).add(key)
+    for fn, key, offset in parsed:
+        if fn in bad and not broken:
             skip.append((fn, "look"))
-        elif len(by_addr[b, r["ch"], r["v"]]) > 1 and not broken:
-            skip.append((fn, "verse claimed by several files"))
+        elif by_addr[key] > 1 and not broken:
+            skip.append((fn, "duplicate verse address"))
         elif len(by_file[fn]) > 1 and not broken:
             skip.append((fn, "one file under several verses"))
-        elif not os.path.exists(os.path.join(crops_dir, fn)):
+        elif not os.path.isfile(os.path.join(crops_dir, fn)):
             skip.append((fn, "crop file missing"))
         else:
-            why = text_gate(text(slot, r["ch"], r["v"])) if text is not None else None
+            why = text_gate(text(*key) if text is not None else None, offset) if text is not None or offset else None
             if why:
                 skip.append((fn, why))
             else:
-                ship.append((fn, slot, r["ch"], r["v"]))
+                ship.append((fn, *key, offset))
     return ship, skip
 
 
@@ -239,17 +278,19 @@ def save_ink(im, path):
 
 def write(crops_dir, ship, assets, set_id, add=False):
     """add: the set's present files and index entries stay as they are, only new verses are written"""
+    allsets = read_index(assets)
     out = os.path.join(assets, "woodcuts", set_id)
     index = {}
     if add:
-        old = json.load(io.open(os.path.join(assets, "woodcuts.json"), encoding="utf-8")).get(set_id, {})
+        old = allsets.get(set_id, {})
+        present = indexed_addresses(old)
         index = {k: list(v) for k, v in old.items()}
-        ship = [s for s in ship if "%d:%d" % (s[2], s[3]) not in old.get(str(s[1]), ())]
+        ship = [s for s in ship if s[1:4] not in present]
         print("add: %d present stay, %d new" % (sum(map(len, old.values())), len(ship)))
     elif os.path.isdir(out):
         shutil.rmtree(out)
     os.makedirs(out, exist_ok=add)
-    for fn, book, c, v in ship:
+    for fn, book, c, v, *position in ship:
         im = Image.open(os.path.join(crops_dir, fn))
         if im.size[1] > MAX_H:
             im = im.resize((max(1, round(im.size[0] * MAX_H / im.size[1])), MAX_H), Image.LANCZOS)
@@ -258,28 +299,74 @@ def write(crops_dir, ship, assets, set_id, add=False):
             im.save(fp, optimize=True)
         else:
             save_ink(im, fp)
-        index.setdefault(str(book), []).append("%d:%d" % (c, v))
+        addr = "%d:%d" % (c, v)
+        if position and position[0]:
+            addr += ":%d" % position[0]
+        index.setdefault(str(book), []).append(addr)
     for k in index:
         index[k].sort(key=lambda s: tuple(int(x) for x in s.split(":")))
     jp = os.path.join(assets, "woodcuts.json")
-    allsets = {}
-    if os.path.exists(jp) and os.environ.get("HEXAPLA_WOODCUT_CLOBBER") != "1":
-        allsets = json.load(io.open(jp, encoding="utf-8"))
+    if os.environ.get("HEXAPLA_WOODCUT_CLOBBER") == "1":
+        allsets = {}
     allsets[set_id] = dict(sorted(index.items(), key=lambda kv: int(kv[0])))
     with io.open(jp, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(dict(sorted(allsets.items())), fh, separators=(",", ":"))
     return out
 
 
-def verify(assets, set_id):
-    """index <-> files, both ways, for one set. -> number of problems"""
-    idx = json.load(io.open(os.path.join(assets, "woodcuts.json"), encoding="utf-8")).get(set_id, {})
-    want = {"%s_%s.png" % (b, cv.replace(":", "_")) for b, cvs in idx.items() for cv in cvs}
-    have = set(os.listdir(os.path.join(assets, "woodcuts", set_id)))
+def verify(assets, set_id, text=None):
+    """Check the index, files and positive offsets for one set."""
+    try:
+        addresses = indexed_addresses(read_index(assets).get(set_id, {}))
+    except ValueError as exc:
+        print("verify %s: %s" % (set_id, exc))
+        return 1
+    want = {"%d_%d_%d.png" % key for key in addresses}
+    folder = os.path.join(assets, "woodcuts", set_id)
+    have = {name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name))} if os.path.isdir(folder) else set()
     bad = len(want - have) + len(have - want)
+    if text is None and any(addresses.values()):
+        text = thl_text(TEXTS[set_id])
+    for key, offset in addresses.items():
+        if offset:
+            why = text_gate(text(*key), offset)
+            if why:
+                print("verify %s %s:%s: %s" % (set_id, key, offset, why))
+                bad += 1
     print("verify %s: index %d, files %d, missing %d, unindexed %d" % (
         set_id, len(want), len(have), len(want - have), len(have - want)))
     return bad
+
+
+def offset_selftest(tmp):
+    """Text and filename controls using an empty stand-in for the file."""
+    from pathlib import Path
+
+    assets = Path(tmp)
+    folder = assets / "woodcuts" / "lut"
+    folder.mkdir(parents=True)
+    picture = folder / "18_15_1.png"
+    picture.touch()
+    text = lambda *_: "Title. {Note: gloss} Halleluja und weiter"
+    index = assets / "woodcuts.json"
+    for label, entries, expected in (
+        ("valid", ["15:1:7"], 0),
+        ("wrong offset", ["15:1:8"], 1),
+        ("doubled address", ["15:1:7", "15:1"], 1),
+        ("missing file", ["15:1:7"], 1),
+    ):
+        if label == "missing file":
+            picture.unlink()
+        index.write_text(json.dumps({"lut": {"18": entries}}), encoding="utf-8")
+        actual = verify(assets, "lut", text=text)
+        print("offset control %s: %s" % (label, "PASS" if actual == 0 else "FAIL"))
+        if actual != expected:
+            return False
+    picture.touch()
+    existing = indexed_addresses(read_index(assets)["lut"])
+    ship, skip = plan_list(folder, [{"book": 18, "ch": 15, "v": 1, "file": picture.name}],
+                           text=text, existing=existing)
+    return ship == [(picture.name, 18, 15, 1, 7)] and not skip
 
 
 def selftest():
@@ -345,7 +432,8 @@ def selftest():
         err = max(abs(x - y) for x, y in zip(q.split()[3].tobytes(), g.tobytes()))
         ok4 = ok4 and err <= 9 and q.convert("RGB").getextrema() == ((0, 0),) * 3
         print("   --list fixture %s, ink levels off by at most %d" % ("ok" if ok4 else "BAD", err))
-        ok = ok1 and ok2 and ok3 and ok4
+        ok_offsets = offset_selftest(os.path.join(tmp, "offsets"))
+        ok = ok1 and ok2 and ok3 and ok4 and ok_offsets
         print("SELFTEST woodcuts %s (kxii %s, thl %s %s, kxii kept after thl write %s)" % (
             "PASS" if ok else "FAIL", got, "ok" if ok2 else "BAD", thor, ok3))
         return 0 if ok else 1
@@ -368,6 +456,10 @@ def main():
     g = ap.parse_args()
     if g.selftest:
         return selftest()
+    try:
+        existing = indexed_addresses(read_index(ASSETS).get(g.set, {}))
+    except ValueError as exc:
+        ap.error(str(exc))
     if g.final:
         if not g.crops or g.set not in TEXTS:
             ap.error("--list needs --crops and a --set of TEXTS")
@@ -377,7 +469,7 @@ def main():
             ap.error("--set kxii --list needs --add (the shipped Apocrypha pictures stay)")
         crops = g.crops
         bad = {l.strip() for l in io.open(g.look_bad, encoding="utf-8")} - {""} if g.look_bad else set()
-        ship, skip = plan_list(crops, json.load(io.open(g.final, encoding="utf-8")), bad, text=thl_text(TEXTS[g.set]))
+        ship, skip = plan_list(crops, json.load(io.open(g.final, encoding="utf-8")), bad, text=thl_text(TEXTS[g.set]), existing=existing)
     elif g.set in ("rv", "lut"):
         ap.error("--set %s needs --list" % g.set)
     elif g.set == "thl":
@@ -386,7 +478,7 @@ def main():
         missing = [s for s in lists if not os.path.exists(os.path.join(crops, s))]
         if missing:
             ap.error("ship list(s) not found in %s: %s" % (crops, missing))
-        ship, skip = plan_thor(crops, lists, text=thl_text())
+        ship, skip = plan_thor(crops, lists, text=thl_text(), existing=existing)
         print("thl: lists %s" % lists)
     else:
         if not (g.crops and g.exclude):
@@ -395,6 +487,17 @@ def main():
         exclude = {l.split("#")[0].strip() for l in io.open(g.exclude, encoding="utf-8")} - {""}
         allow = {s.strip() for s in g.allow_grew.split(",")} - {""}
         ship, skip = plan(crops, exclude, allow)
+        if any(existing.values()):
+            text = thl_text(TEXTS[g.set])
+            preserved = []
+            for fn, *key in ship:
+                offset = existing.get(tuple(key), 0)
+                why = text_gate(text(*key), offset) if offset else None
+                if why:
+                    skip.append((fn, why))
+                else:
+                    preserved.append((fn, *key, offset))
+            ship = preserved
         print("exclude list %d" % len(exclude))
     print("ship %d, skip %d" % (len(ship), len(skip)))
     if g.final:

@@ -4,17 +4,21 @@ build_woodcut_assets.py - ship the print's own initials: woodcuts cut from the
 scans become app assets the web reader and Android draw in place of a letter
 drop cap (owner 2026-09-29: «Real woodcuts from scans»). 0 model cost.
 
-TWO SETS
+THREE SETS
     kxii  Karl XII 1703, cut by kxii_initials_crop.py
     thl   Þorláksbiblía 1644, cut by thorlaks_woodcuts.py and addressed by
           thorlaks_woodcut_ocr.py (first test -> ship.json, second test ->
           ship2.json). The set id is the Translation id (`thl`, 2026-10-07;
           the crops dir keeps its old `thor_woodcuts` name).
 
+    rv    Reina 1569 (Spanish Apocrypha), cut from the Bern copy (Public Domain
+          Mark), lane WC2 2026-12.
+
     python tools/build_woodcut_assets.py --crops DIR --exclude LOOK.txt           # kxii, dry run
     python tools/build_woodcut_assets.py --crops DIR --exclude LOOK.txt --apply
     python tools/build_woodcut_assets.py --set thl                                # thl, dry run
     python tools/build_woodcut_assets.py --set thl --apply
+    python tools/build_woodcut_assets.py --set thl|rv --list FINAL.json --crops DIR [--look-bad BAD.txt] [--apply]
     python tools/build_woodcut_assets.py --selftest
 
 INPUT (kxii)
@@ -39,6 +43,12 @@ INPUT (thl)
     which the woodcut then supplies - ReaderScreen.kt/text.ts woodcutCapEnd).
     A verse opening lowercase has lost its initial in the text: shipping the
     woodcut there would eat a real letter, so it keeps its letter drop cap.
+
+INPUT (--list, lane WC2: whole Bible + Apocrypha of thl, and rv)
+    a json list of rows {book: key or 0-based slot, ch, v, file}; every row was
+    addressed by two witnesses (wc1/finish_thl.py, wc1/es_final.py). --look-bad:
+    file names (one per line) the crop look refused. The same gates as thl:
+    one file per verse, one verse per file, TEXT GATE on the shipped text.
 
 OUTPUT (--apply)
     app/src/main/assets/woodcuts/<set>/<book>_<c>_<v>.png   height <= MAX_H px
@@ -65,7 +75,7 @@ import tempfile
 
 from PIL import Image
 
-REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = os.environ.get("HEXAPLA_REPO") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS = os.path.join(REPO, "app", "src", "main", "assets")
 THOR_DIR = r"C:/Projects/Hexapla-releases/_work/_scratch/thor_woodcuts"
 THL_TEXT = os.path.join(ASSETS, "bibles", "is_thorlaks.json")
@@ -78,6 +88,14 @@ THOR_BOOK = {  # merged-file key -> 0-based KJV book index (= thorlaks_woodcuts.
     "2thessalonians": 52, "1timothy": 53, "2timothy": 54, "titus": 55,
     "philemon": 56, "hebrews": 57, "james": 58, "1peter": 59, "2peter": 60,
     "1john": 61, "2john": 62, "3john": 63, "jude": 64, "revelation": 65}
+OT_KEYS = ("genesis exodus leviticus numbers deuteronomy joshua judges ruth 1samuel 2samuel 1kings 2kings 1chronicles "
+           "2chronicles ezra nehemiah esther job psalms proverbs ecclesiastes songofsolomon isaiah jeremiah lamentations "
+           "ezekiel daniel hosea joel amos obadiah jonah micah nahum habakkuk zephaniah haggai zechariah malachi").split()
+SLOT = dict({k: i for i, k in enumerate(OT_KEYS)}, **THOR_BOOK)
+SLOT.update({"3ezra": 66, "4ezra": 67, "tobit": 68, "judith": 69, "wisdomofsolomon": 70, "sirach": 71, "baruch": 72,
+             "epistleofjeremiah": 73, "prayerofmanasses": 74, "1maccabees": 75, "2maccabees": 76, "3maccabees": 77,
+             "additionstoesther": 78, "prayerofazariah": 79, "susanna": 80, "belandthedragon": 81})
+TEXTS = {"thl": THL_TEXT, "rv": os.path.join(ASSETS, "bibles", "es_rv.json")}
 
 
 def plan(crops_dir, exclude, allow_grew):
@@ -180,6 +198,44 @@ def plan_thor(crops_dir, ship_files, text=None):
     return ship, skip
 
 
+def plan_list(crops_dir, rows, bad=frozenset(), text=None):
+    """--list: rows {book, ch, v, file} -> (ship [(file, slot, c, v)], skip [(file, why)])"""
+    broken = os.environ.get("HEXAPLA_WOODCUT_BAD") == "1"
+    by_addr, by_file, ship, skip = {}, {}, [], []
+    for r in rows:
+        by_addr.setdefault((r["book"], r["ch"], r["v"]), set()).add(r["file"])
+        by_file.setdefault(r["file"], set()).add((r["book"], r["ch"], r["v"]))
+    for r in rows:
+        fn, b = r["file"], r["book"]
+        slot = b if isinstance(b, int) else SLOT.get(b)
+        if slot is None:
+            skip.append((fn, "unknown book key %r" % b))
+        elif fn in bad and not broken:
+            skip.append((fn, "look"))
+        elif len(by_addr[b, r["ch"], r["v"]]) > 1 and not broken:
+            skip.append((fn, "verse claimed by several files"))
+        elif len(by_file[fn]) > 1 and not broken:
+            skip.append((fn, "one file under several verses"))
+        elif not os.path.exists(os.path.join(crops_dir, fn)):
+            skip.append((fn, "crop file missing"))
+        else:
+            why = text_gate(text(slot, r["ch"], r["v"])) if text is not None else None
+            if why:
+                skip.append((fn, why))
+            else:
+                ship.append((fn, slot, r["ch"], r["v"]))
+    return ship, skip
+
+
+def save_ink(im, path):
+    """black ink, 16 opacity levels, as a 4-bit palette PNG (about a third of
+    the grey+alpha file; every pixel within 9 of 255 of the original opacity)"""
+    a = im.convert("LA").split()[1].point([(v * 15 + 127) // 255 for v in range(256)])
+    p = Image.frombytes("P", a.size, a.tobytes())
+    p.putpalette([0] * 48)
+    p.save(path, optimize=True, bits=4, transparency=bytes(i * 17 for i in range(16)))
+
+
 def write(crops_dir, ship, assets, set_id):
     out = os.path.join(assets, "woodcuts", set_id)
     if os.path.isdir(out):
@@ -190,7 +246,11 @@ def write(crops_dir, ship, assets, set_id):
         im = Image.open(os.path.join(crops_dir, fn))
         if im.size[1] > MAX_H:
             im = im.resize((max(1, round(im.size[0] * MAX_H / im.size[1])), MAX_H), Image.LANCZOS)
-        im.save(os.path.join(out, "%d_%d_%d.png" % (book, c, v)), optimize=True)
+        fp = os.path.join(out, "%d_%d_%d.png" % (book, c, v))
+        if set_id == "kxii":        # shipped since 2026-09, files stay as they are
+            im.save(fp, optimize=True)
+        else:
+            save_ink(im, fp)
         index.setdefault(str(book), []).append("%d:%d" % (c, v))
     for k in index:
         index[k].sort(key=lambda s: tuple(int(x) for x in s.split(":")))
@@ -259,7 +319,26 @@ def selftest():
         thor = allsets.get("thl", {})
         ok2 = thor == {"40": ["2:1"], "42": ["1:6"]} and verify(ad, "thl") == 0
         ok3 = sorted(allsets.get("kxii", {}).get("70", [])) == ["1:1", "1:2", "1:3"]
-        ok = ok1 and ok2 and ok3
+        # --list: one good, one refused by the look, two files on one verse, one empty verse, one lowercase
+        ld = os.path.join(tmp, "list")
+        os.makedirs(ld)
+        for i in range(1, 8):
+            Image.new("LA", (30, 40), (0, 200)).save(os.path.join(ld, "e%d.png" % i))
+        lr = [dict(book=b, ch=c, v=v, file="e%d.png" % f) for b, c, v, f in
+              ((68, 1, 1, 1), (68, 2, 1, 2), (70, 3, 1, 3), (70, 3, 1, 4), (71, 1, 1, 5), (71, 2, 1, 6), ("tobit", 5, 1, 7))]
+        lt = {(71, 1, 1): "", (71, 2, 1): "minuscula"}
+        ship, skip = plan_list(ld, lr, {"e2.png"}, text=lambda b, c, v: lt.get((b, c, v), "Libro"))
+        write(ld, ship, ad, "rv")
+        allsets = json.load(open(os.path.join(ad, "woodcuts.json")))
+        ok4 = allsets.get("rv") == {"68": ["1:1", "5:1"]} and len(skip) == 5 and verify(ad, "rv") == 0 \
+            and allsets.get("thl") == thor and len(SLOT) == 39 + 27 + 16
+        g = Image.linear_gradient("L").resize((40, 50))
+        save_ink(Image.merge("LA", (Image.new("L", g.size, 0), g)), os.path.join(tmp, "g.png"))
+        q = Image.open(os.path.join(tmp, "g.png")).convert("RGBA")
+        err = max(abs(x - y) for x, y in zip(q.split()[3].tobytes(), g.tobytes()))
+        ok4 = ok4 and err <= 9 and q.convert("RGB").getextrema() == ((0, 0),) * 3
+        print("   --list fixture %s, ink levels off by at most %d" % ("ok" if ok4 else "BAD", err))
+        ok = ok1 and ok2 and ok3 and ok4
         print("SELFTEST woodcuts %s (kxii %s, thl %s %s, kxii kept after thl write %s)" % (
             "PASS" if ok else "FAIL", got, "ok" if ok2 else "BAD", thor, ok3))
         return 0 if ok else 1
@@ -269,17 +348,29 @@ def selftest():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--set", choices=("kxii", "thl"), default="kxii")
+    ap.add_argument("--set", choices=("kxii", "thl", "rv"), default="kxii")
     ap.add_argument("--crops")
     ap.add_argument("--exclude", help="kxii: the look's excluded files")
     ap.add_argument("--allow-grew", default="")
     ap.add_argument("--ship", default="ship.json,ship2.json", help="thl: ship lists in --crops")
+    ap.add_argument("--list", dest="final", help="thl / rv: json list of addressed crops (needs --crops)")
+    ap.add_argument("--look-bad", help="with --list: file names the crop look refused, one per line")
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--selftest", action="store_true")
     g = ap.parse_args()
     if g.selftest:
         return selftest()
-    if g.set == "thl":
+    if g.final:
+        if not g.crops or g.set not in TEXTS:
+            ap.error("--list needs --crops and --set thl or rv")
+        if g.apply and not g.look_bad:
+            ap.error("--apply with --list needs --look-bad (the crop look must have run; an empty file is allowed)")
+        crops = g.crops
+        bad = {l.strip() for l in io.open(g.look_bad, encoding="utf-8")} - {""} if g.look_bad else set()
+        ship, skip = plan_list(crops, json.load(io.open(g.final, encoding="utf-8")), bad, text=thl_text(TEXTS[g.set]))
+    elif g.set == "rv":
+        ap.error("--set rv needs --list")
+    elif g.set == "thl":
         crops = g.crops or THOR_DIR
         lists = [s.strip() for s in g.ship.split(",") if s.strip()]
         missing = [s for s in lists if not os.path.exists(os.path.join(crops, s))]
@@ -296,7 +387,13 @@ def main():
         ship, skip = plan(crops, exclude, allow)
         print("exclude list %d" % len(exclude))
     print("ship %d, skip %d" % (len(ship), len(skip)))
-    for fn, why in skip:
+    if g.final:
+        n = {}
+        for _, why in skip:
+            w = why.split("'")[0].split('"')[0]
+            n[w] = n.get(w, 0) + 1
+        print("   skipped by reason: %s" % n)
+    for fn, why in skip if not g.final else []:
         print("   skip %-40s %s" % (fn, why))
     if not g.apply:
         print("DRY RUN - --apply writes %s/woodcuts/%s/ + the %s key of woodcuts.json" % (ASSETS, g.set, g.set))

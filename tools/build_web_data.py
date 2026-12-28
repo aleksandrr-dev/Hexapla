@@ -81,6 +81,7 @@ AUX_WHOLE_COPIES = (
     "audio_index_gen.json",
     "initials.json",
     "woodcuts.json",
+    "title_verses.json",
     # Rubrics / front matter (web/src/rubrics.ts RUBRIC_FILES = Android
     # Rubrics.kt FILES): the Sirach prologues of kjv, kie and rv, the Vulgate,
     # Zohrab and Bakar rubrics.

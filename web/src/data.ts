@@ -118,6 +118,18 @@ export function woodcutOffset(entries: string[] | undefined, c: number, v: numbe
 export function loadWoodcuts(): Promise<WoodcutData> {
   return fetchJson<WoodcutData>("data/woodcuts.json");
 }
+/** `data/title_verses.json` (tools/build_title_verses.py): `{id: {"<book>":
+ *  [chapter, ...]}}`, 1-based - chapters whose verse 1 is only a title. */
+export type TitleVerseData = Record<string, Record<string, number[]>>;
+export function loadTitleVerses(): Promise<TitleVerseData> {
+  return fetchJson<TitleVerseData>("data/title_verses.json");
+}
+
+/** Verse 1 is only a title and the print's woodcut opens verse 2 (or 3, where the title fills two): verse 1 then
+ *  takes no big letter and shows its number. Same rule as Android `TitleVerses`. */
+export function titleOnly(chapters: number[] | undefined, cuts: string[] | undefined, c: number, v: number): boolean {
+  return v === 1 && chapters?.includes(c) === true && (woodcutOffset(cuts, c, 2) === 0 || woodcutOffset(cuts, c, 3) === 0);
+}
 export function woodcutUrl(id: string, book: number, c: number, v: number): string {
   return url("data/woodcuts/" + id + "/" + String(book) + "_" + String(c) + "_" + String(v) + ".png");
 }

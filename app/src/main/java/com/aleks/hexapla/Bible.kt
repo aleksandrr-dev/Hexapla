@@ -705,6 +705,44 @@ object Woodcuts {
     }
 }
 
+/* ---------------- Title verses ----------------
+   Chapters whose verse 1 is only a title (tools/build_title_verses.py):
+   assets/title_verses.json {id: {"<book>": [chapter, ...]}}, 1-based. Where
+   the print's woodcut opens verse 2 (or 3) of such a chapter, verse 1 takes no drop
+   cap and shows its number. Same rule as `titleOnly` in web/src/data.ts. */
+
+object TitleVerses {
+    private var cache: Map<String, Map<Int, Set<Int>>>? = null
+    private val initMutex = Mutex()
+
+    suspend fun load(context: Context): Map<String, Map<Int, Set<Int>>> = initMutex.withLock {
+        cache ?: withContext(Dispatchers.IO) {
+            val o = org.json.JSONObject(
+                context.assets.open("title_verses.json").readBytes().toString(Charsets.UTF_8)
+            )
+            val out = HashMap<String, Map<Int, Set<Int>>>()
+            for (id in o.keys()) {
+                val books = o.getJSONObject(id)
+                val m = HashMap<Int, Set<Int>>()
+                for (k in books.keys()) {
+                    val arr = books.getJSONArray(k)
+                    m[k.toInt()] = (0 until arr.length()).map { arr.getInt(it) }.toSet()
+                }
+                out[id] = m
+            }
+            out
+        }.also { cache = it }
+    }
+
+    /** Chapter 0-based: the verses (1 or 2) that are only the title before the
+     *  verse a woodcut opens; 0 when verse 1 is text. */
+    fun count(
+        all: Map<String, Map<Int, Set<Int>>>?, woodcuts: Map<String, Map<Int, Map<String, Int>>>?,
+        id: String, book: Int, chapter: Int
+    ) = if (all?.get(id)?.get(book)?.contains(chapter + 1) != true) 0
+    else (1..2).firstOrNull { Woodcuts.hasAtStart(woodcuts, id, book, chapter, it) } ?: 0
+}
+
 /* ---------------- Topical index ---------------- */
 
 data class Topic(val titleRes: Int, val refs: List<VerseRef>)

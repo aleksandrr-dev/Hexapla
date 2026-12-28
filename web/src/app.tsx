@@ -18,7 +18,7 @@ import { Fragment } from "preact";
 import type { JSX } from "preact";
 import { createPortal } from "preact/compat";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { loadBook, loadBooksIndex, loadInterlinear, loadManifest, loadStrongsBook, loadStrongsLexicon, loadVersemap, loadWebster, loadInitials, loadWoodcuts, loadRubrics, woodcutOffset, woodcutUrl, type InitialsData, type WoodcutData } from "./data";
+import { loadBook, loadBooksIndex, loadInterlinear, loadManifest, loadStrongsBook, loadStrongsLexicon, loadVersemap, loadWebster, loadInitials, loadWoodcuts, loadTitleVerses, titleOnly, loadRubrics, woodcutOffset, woodcutUrl, type InitialsData, type WoodcutData, type TitleVerseData } from "./data";
 import { dataLang, decode as decodeMorph, isOriginal, tokens as interTokens, word as interWord } from "./interlinear";
 import { afterCap, lexiconLang, mergeLexicon, shown as shownSegs, shownNumber, shownText, subline, type Lexicon, type Seg } from "./strongs";
 import { chapterRows, type Row, type Side } from "./parallel";
@@ -369,13 +369,13 @@ interface Sounding {
   word: [number, number] | null;
 }
 
-function SideText({ side, lang, cls, chapter, showNum, noCap = false, hl = null, margin, strongs, inter, initial, woodcut }: { side: Side; lang: string; cls: string; chapter: number; showNum: boolean; noCap?: boolean; hl?: Sounding | null; margin?: MarginFn; strongs?: StrongsFn; inter?: InterFn; initial?: (r: Ref) => boolean; woodcut?: (r: Ref) => Woodcut | null }) {
+function SideText({ side, lang, cls, chapter, showNum, noCap = false, hl = null, margin, strongs, inter, initial, woodcut, title }: { side: Side; lang: string; cls: string; chapter: number; showNum: boolean; noCap?: boolean; hl?: Sounding | null; margin?: MarginFn; strongs?: StrongsFn; inter?: InterFn; initial?: (r: Ref) => boolean; woodcut?: (r: Ref) => Woodcut | null; title?: (r: Ref) => boolean }) {
   if (side.kind === "gap") return null;
   return (
     <>
       {side.texts.map((t, i) => {
         const r = side.refs[i];
-        const opens = !noCap && opensChapter(r, chapter) && i === 0;
+        const opens = !noCap && opensChapter(r, chapter) && i === 0 && title?.(r) !== true;
         // A MID-chapter printed initial keeps its verse number, as the print
         // does (Karl XII 1703); a column's own verse 1 elsewhere never caps.
         const mid = !noCap && !opens && r.v !== 1 && initial !== undefined && initial(r);
@@ -524,6 +524,7 @@ export function App() {
   const [vmAll, setVmAll] = useState<VerseMapData | null>(null);
   const [initials, setInitials] = useState<InitialsData | null>(null);
   const [woodcuts, setWoodcuts] = useState<WoodcutData | null>(null);
+  const [titleVerses, setTitleVerses] = useState<TitleVerseData | null>(null);
   // Rubrics / front matter per translation id (rubrics.ts), loaded when a
   // column that ships them is first on screen; null = it ships none.
   const [rubrics, setRubrics] = useState<Record<string, RubricData | null>>({});
@@ -593,6 +594,7 @@ export function App() {
     loadVersemap().then(setVmAll, () => undefined);
     loadInitials().then(setInitials, () => undefined);
     loadWoodcuts().then(setWoodcuts, () => undefined);
+    loadTitleVerses().then(setTitleVerses, () => undefined);
     const reload = () =>
       void loadMarks().then((m) => {
         if (m === null) return setStored(false);
@@ -1262,6 +1264,11 @@ export function App() {
         })}
       </div>
     );
+    // Verse 1 is only a title, its picture opens verse 2 (data.ts titleOnly).
+    function isTitle(c: Col, x: Ref): boolean {
+      const b = String(route.book);
+      return titleOnly(titleVerses?.[c.id]?.[b], woodcuts?.[c.id]?.[b], x.c, x.v);
+    }
     function rowEl(r: Row): JSX.Element | null {
           const sel = r.key === selected;
           const lead = shown.find((c) => c.side(r).kind === "text");
@@ -1277,7 +1284,7 @@ export function App() {
           // The row's number is the first shown column's; the number gutter
           // sits on that verse's own reading side.
           const numOf = shown[0].side(r);
-          const num = numOf.kind === "text" ? (opensChapter(numOf.refs[0], chapNo) ? "" : refLabel(numOf.refs, chapNo)) : "";
+          const num = numOf.kind === "text" ? (opensChapter(numOf.refs[0], chapNo) && !isTitle(shown[0], numOf.refs[0]) ? "" : refLabel(numOf.refs, chapNo)) : "";
           const rowDir = directionOf(leadSide.texts[0]) ?? undefined;
           // The narration reads the primary translation, so its refs decide.
           const play = sounding !== null && r.a.kind === "text" && r.a.refs.some((x) => x.c === sounding.c && x.v === sounding.v);
@@ -1388,6 +1395,7 @@ export function App() {
               return offset === null ? null : { url: woodcutUrl(c.id, route.book, x.c, x.v), offset };
             };
           };
+          const titleOf = (c: Col) => (x: Ref) => isTitle(c, x);
           // A verse number inside a cell only where that column's verses
           // differ from the row's own numbering.
           const base = numOf.kind === "text" ? numOf.refs : [];
@@ -1395,7 +1403,7 @@ export function App() {
             const s = c.side(r);
             const nameOfText = shown.find((x) => x !== c && x.side(r).kind === "text")?.name ?? null;
             if (s.kind === "gap") return labelled ? <div class="gap1">{t("w_not_in", c.tiny)}</div> : <Gap name={c.name} other={nameOfText} />;
-            return <SideText side={s} lang={c.lang} cls={secondary && !side ? "vt b" : "vt"} chapter={chapNo} showNum={s.refs.length > 1 || (secondary && !sameRefs(s.refs, base))} noCap={labelled && secondary && !side} hl={c === cols[0] && sChapters === null ? sounding : null} margin={marginOf(c)} strongs={strongsOf(c)} inter={interOf(c)} initial={initialOf(c)} woodcut={woodcutOf(c)} />;
+            return <SideText side={s} lang={c.lang} cls={secondary && !side ? "vt b" : "vt"} chapter={chapNo} showNum={s.refs.length > 1 || (secondary && (!sameRefs(s.refs, base) || (isTitle(c, s.refs[0]) && !isTitle(shown[0], s.refs[0]))))} noCap={labelled && secondary && !side} hl={c === cols[0] && sChapters === null ? sounding : null} margin={marginOf(c)} strongs={strongsOf(c)} inter={interOf(c)} initial={initialOf(c)} woodcut={woodcutOf(c)} title={titleOf(c)} />;
           };
           if (n === 1) {
             const c = shown[0];
@@ -1405,7 +1413,7 @@ export function App() {
               <div {...common} class={common.class + " single"}>
                 {numCell("num")}
                 <div class="txt">
-                  <SideText side={s} lang={c.lang} cls="vt" chapter={chapNo} showNum={s.refs.length > 1} hl={c === cols[0] && sChapters === null ? sounding : null} margin={marginOf(c)} strongs={strongsOf(c)} inter={interOf(c)} initial={initialOf(c)} woodcut={woodcutOf(c)} />
+                  <SideText side={s} lang={c.lang} cls="vt" chapter={chapNo} showNum={s.refs.length > 1} hl={c === cols[0] && sChapters === null ? sounding : null} margin={marginOf(c)} strongs={strongsOf(c)} inter={interOf(c)} initial={initialOf(c)} woodcut={woodcutOf(c)} title={titleOf(c)} />
                 </div>
                 {noteEl}
               </div>

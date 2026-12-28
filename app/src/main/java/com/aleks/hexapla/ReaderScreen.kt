@@ -316,6 +316,9 @@ fun ReaderScreen(settings: AppSettings) {
     // The print's own initials, cut from the scans (Karl XII 1703).
     var woodcuts by remember { mutableStateOf<Map<String, Map<Int, Map<String, Int>>>?>(null) }
     LaunchedEffect(Unit) { woodcuts = Woodcuts.load(context) }
+    // Chapters whose verse 1 is only a title, the woodcut opening verse 2.
+    var titleVerses by remember { mutableStateOf<Map<String, Map<Int, Set<Int>>>?>(null) }
+    LaunchedEffect(Unit) { titleVerses = TitleVerses.load(context) }
 
     // Strong's overlay: tagged KJV text used for display only.
     var strongsBooks by remember { mutableStateOf<List<Book>?>(null) }
@@ -624,6 +627,9 @@ fun ReaderScreen(settings: AppSettings) {
                     val primaryInitial = i != 0 &&
                         (Initials.has(initials, settings.primaryId, book, chapter, i) ||
                             Woodcuts.hasAtStart(woodcuts, settings.primaryId, book, chapter, i))
+                    // Verse 1 opens the chapter, unless it is only a title.
+                    val primaryOpens = i == 0 &&
+                        TitleVerses.count(titleVerses, woodcuts, settings.primaryId, book, chapter) == 0
                     // The woodcut itself, drawn in place of the letter.
                     val primaryWoodcut = Woodcuts.bitmap(context, woodcuts, settings.primaryId, book, chapter, i)
                     val tagged = strongsBooks?.getOrNull(book)?.chapters
@@ -710,15 +716,25 @@ fun ReaderScreen(settings: AppSettings) {
                             val secondInitial = i != 0 && secondPos.second != 1 &&
                                 (Initials.has(initials, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1) ||
                                     Woodcuts.hasAtStart(woodcuts, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1))
-                            val secondWoodcut = Woodcuts.bitmap(context, woodcuts, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1)
+                            // Verse 1 only a title: no cap. Where the row also
+                            // holds the next verse (beside the KJV), its woodcut stands
+                            // inside the joined text, after the title.
+                            val secondTitle = if (i != 0 || secondPos.second != 1) 0 else
+                                TitleVerses.count(titleVerses, woodcuts, settings.secondaryId, book, secondPos.first - 1)
+                            val secondOpens = i == 0 && secondTitle == 0
+                            val titleLength = sBooks?.getOrNull(book)?.chapters?.getOrNull(secondPos.first - 1)
+                                ?.take(secondTitle)?.joinToString(" ")?.length ?: 0
+                            val secondWoodcut = if (titleLength in 1 until second.length)
+                                Woodcuts.bitmap(context, woodcuts, settings.secondaryId, book, secondPos.first - 1, secondTitle)?.copy(offset = titleLength + 1)
+                            else Woodcuts.bitmap(context, woodcuts, settings.secondaryId, book, secondPos.first - 1, secondPos.second - 1)
                             if (settings.splitHorizontal) {
                                 Row(Modifier.fillMaxWidth()) {
-                                    VerseText(i + 1, verse.ifBlank { EMPTY_VERSE }, settings.fontSize, fontFamily, Modifier.weight(1f), spokenRange = spoken, taggedText = tagged, onStrongs = { strongsId = it }, onWord = if (dictPrimary) ({ dictWord = it }) else null, onWordIndexed = if (interPrimary) ({ w, t -> interTap = Triple(i, w, t) }) else null, red = red, showNumber = !settings.hideVerseNumbers, dropCap = i == 0 || primaryInitial, keepNumber = primaryInitial, woodcut = primaryWoodcut, onLongPress = { actionVerse = i }, onMargin = onPrimaryMargin)
+                                    VerseText(i + 1, verse.ifBlank { EMPTY_VERSE }, settings.fontSize, fontFamily, Modifier.weight(1f), spokenRange = spoken, taggedText = tagged, onStrongs = { strongsId = it }, onWord = if (dictPrimary) ({ dictWord = it }) else null, onWordIndexed = if (interPrimary) ({ w, t -> interTap = Triple(i, w, t) }) else null, red = red, showNumber = !settings.hideVerseNumbers, dropCap = primaryOpens || primaryInitial, keepNumber = primaryInitial, woodcut = primaryWoodcut, onLongPress = { actionVerse = i }, onMargin = onPrimaryMargin)
                                     Spacer(Modifier.width(12.dp))
-                                    VerseText(i + 1, second.ifBlank { EMPTY_VERSE }, settings.fontSize, fontFamily, Modifier.weight(1f), onWord = if (dictSecondary) ({ dictWord = it }) else null, onWordIndexed = secondTap, red = red, showNumber = !settings.hideVerseNumbers, dropCap = i == 0 || secondInitial, keepNumber = secondInitial, woodcut = secondWoodcut, onLongPress = { actionVerse = i }, onMargin = onSecondMargin)
+                                    VerseText(i + 1, second.ifBlank { EMPTY_VERSE }, settings.fontSize, fontFamily, Modifier.weight(1f), onWord = if (dictSecondary) ({ dictWord = it }) else null, onWordIndexed = secondTap, red = red, showNumber = !settings.hideVerseNumbers, dropCap = secondOpens || secondInitial, keepNumber = secondInitial, woodcut = secondWoodcut, onLongPress = { actionVerse = i }, onMargin = onSecondMargin)
                                 }
                             } else {
-                                VerseText(i + 1, verse.ifBlank { EMPTY_VERSE }, settings.fontSize, fontFamily, Modifier.fillMaxWidth(), spokenRange = spoken, taggedText = tagged, onStrongs = { strongsId = it }, onWord = if (dictPrimary) ({ dictWord = it }) else null, onWordIndexed = if (interPrimary) ({ w, t -> interTap = Triple(i, w, t) }) else null, red = red, showNumber = !settings.hideVerseNumbers, dropCap = i == 0 || primaryInitial, keepNumber = primaryInitial, woodcut = primaryWoodcut, onLongPress = { actionVerse = i }, onMargin = onPrimaryMargin)
+                                VerseText(i + 1, verse.ifBlank { EMPTY_VERSE }, settings.fontSize, fontFamily, Modifier.fillMaxWidth(), spokenRange = spoken, taggedText = tagged, onStrongs = { strongsId = it }, onWord = if (dictPrimary) ({ dictWord = it }) else null, onWordIndexed = if (interPrimary) ({ w, t -> interTap = Triple(i, w, t) }) else null, red = red, showNumber = !settings.hideVerseNumbers, dropCap = primaryOpens || primaryInitial, keepNumber = primaryInitial, woodcut = primaryWoodcut, onLongPress = { actionVerse = i }, onMargin = onPrimaryMargin)
                                 Spacer(Modifier.height(4.dp))
                                 VerseText(
                                     i + 1, second.ifBlank { EMPTY_VERSE }, settings.fontSize, fontFamily,
@@ -726,13 +742,13 @@ fun ReaderScreen(settings: AppSettings) {
                                     onWord = if (dictSecondary) ({ dictWord = it }) else null,
                                     onWordIndexed = secondTap,
                                     red = red, showNumber = !settings.hideVerseNumbers,
-                                    dropCap = i == 0 || secondInitial, keepNumber = secondInitial, woodcut = secondWoodcut,
+                                    dropCap = secondOpens || secondInitial, keepNumber = secondInitial, woodcut = secondWoodcut,
                                     onLongPress = { actionVerse = i },
                                     onMargin = onSecondMargin
                                 )
                             }
                         } else {
-                            VerseText(i + 1, verse, settings.fontSize, fontFamily, Modifier.fillMaxWidth(), spokenRange = spoken, taggedText = tagged, onStrongs = { strongsId = it }, onWord = if (dictPrimary) ({ dictWord = it }) else null, onWordIndexed = if (interPrimary) ({ w, t -> interTap = Triple(i, w, t) }) else null, red = red, showNumber = !settings.hideVerseNumbers, dropCap = i == 0 || primaryInitial, keepNumber = primaryInitial, woodcut = primaryWoodcut, onLongPress = { actionVerse = i }, onMargin = onPrimaryMargin)
+                            VerseText(i + 1, verse, settings.fontSize, fontFamily, Modifier.fillMaxWidth(), spokenRange = spoken, taggedText = tagged, onStrongs = { strongsId = it }, onWord = if (dictPrimary) ({ dictWord = it }) else null, onWordIndexed = if (interPrimary) ({ w, t -> interTap = Triple(i, w, t) }) else null, red = red, showNumber = !settings.hideVerseNumbers, dropCap = primaryOpens || primaryInitial, keepNumber = primaryInitial, woodcut = primaryWoodcut, onLongPress = { actionVerse = i }, onMargin = onPrimaryMargin)
                         }
                         // Rubrics the print sets after a verse (the Bakar's
                         // lection marks, a book's closing colophon).

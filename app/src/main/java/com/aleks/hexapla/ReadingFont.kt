@@ -37,7 +37,7 @@ object ReadingFont {
     private val COVERED = setOf(
         "en", "enm", "de", "fr", "es", "pt", "it", "nl", "da", "sv", "fi",
         "pl", "cs", "hu", "lv", "sr", "la", "el", "grc",
-        "ru", "be", "cu", "csl",
+        "ru", "be", "bg", "cu", "csl",
     )
 
     /**

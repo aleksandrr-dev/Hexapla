@@ -80,6 +80,7 @@ IDS = {
     # Added 2026-10-07: Thorlaksbiblia 1644 NT (Icelandic). The printed verse
     # division is never changed in the asset; alignment is these runs only.
     "thl": "is_thorlaks",
+    "tsa": "bg_tsarigrad",
 }
 
 # Curated non-mechanical alignments, verified against verse text.
@@ -293,6 +294,13 @@ EXTRA = {
     # be 13:13 = KJV 14 (the grace); be 3 John 1:14-15 = KJV 14 split at «Мір
     # табе́!». Its psalter (title verses) goes through psalm_title_runs.
     ("dzm",): {
+        46: [(13, 12, 13, 13, 12, 12), (13, 14, 14, 13, 13, 13)],
+        63: [(1, 14, 14, 1, 14, 15)],
+    },
+    # Bulgarian 1871 (Tsarigrad), read from the print 2026-12-30: 2 Cor 13 has 13
+    # verses (12 = KJV 12+13, 13 = the grace, KJV 14), 3 John 14+15 = KJV 14.
+    # Every other chapter stands on the KJV numbers (Rev 12/13 too).
+    ("tsa",): {
         46: [(13, 12, 13, 13, 12, 12), (13, 14, 14, 13, 13, 13)],
         63: [(1, 14, 14, 1, 14, 15)],
     },

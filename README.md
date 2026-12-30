@@ -17,7 +17,7 @@ Release signing: put a `keystore.properties` next to `settings.gradle.kts` (see 
 
 | Feature | Where |
 |---|---|
-| 39 translations in 33 languages, counting the Hebrew and Greek originals (see table below) | Settings → Primary translation |
+| 40 translations in 34 languages, counting the Hebrew and Greek originals (see table below) | Settings → Primary translation |
 | Split view, two translations verse-locked | Settings → Split view (side-by-side or stacked) |
 | Verse comparison across all translations at once | Long-press verse → Compare translations (set in Settings) |
 | Strong's numbers with Hebrew/Greek lexicon (KJV) | Settings → Strong's numbers; tap a number in the text |
@@ -41,7 +41,7 @@ Release signing: put a `keystore.properties` next to `settings.gradle.kts` (see 
 
 ## Included texts (public domain unless credited below)
 
-**39 translations in 33 languages, counting the Hebrew and Greek originals (the two Chinese Union scripts count once).** Coverage below is derived from the shipped assets, not claimed.
+**40 translations in 34 languages, counting the Hebrew and Greek originals (the two Chinese Union scripts count once).** Coverage below is derived from the shipped assets, not claimed.
 
 ### Original languages
 | Text | Language | Coverage |
@@ -92,6 +92,7 @@ Release signing: put a `keystore.properties` next to `settings.gradle.kts` (see 
 | Kitâb-ı Mukaddes — Kieffer, 1827 (OsmKelam transcription) | Turkish | Full + 15 Apocrypha (Ali Bey, 1665) |
 | Þorláksbiblía, 1644 — transcribed for Hexapla from the Landsbókasafn scans | Icelandic | NT |
 | พระคัมภีร์ภาษาไทยฉบับคิงเจมส์ — Thai King James Version, 2026 (Philip Pope, by permission) | Thai | Full |
+| Библія — Цариградска, 1871 (Tsarigrad Bible, our own transcription of the print) | Bulgarian (historical orthography) | NT; the OT is being transcribed |
 | کتاب مقدس — Glen OT 1856 + Martyn NT 1876 | Persian | Full |
 | Новы Запавет і Псальмы — Дзекуць-Малей/Луцкевіч, 1931 | Belarusian | NT + Psalms |
 

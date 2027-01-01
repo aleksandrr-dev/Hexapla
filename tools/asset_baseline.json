@@ -1,6 +1,6 @@
 {
  "_comment": "SHA-256 baseline for scripture and scripture-adjacent assets. Verify with tools/check_asset_integrity.py. A diff you did not intend is damage, not drift — investigate before running --update.",
- "_note": "bg_tsarigrad: Old Testament of the Tsarigrad Bible 1871 added, 2026-12-31",
+ "_note": "is_thorlaks: letters corrected against the 1644 print, 2026-12-29 to 31",
  "_files": 50,
  "files": {
   "bibles/ar_vandyck.json": {
@@ -100,8 +100,8 @@
    "bytes": 5915954
   },
   "bibles/is_thorlaks.json": {
-   "sha256": "2f4e25ef354e634e80d620093eb634c478525298f79068384499d442ab7f61bc",
-   "bytes": 1851385
+   "sha256": "7d93ec3795f0b9cc3f29ddd92f0c48ada272e8a4b0053295d9a7aa50fa1253d4",
+   "bytes": 1858996
   },
   "bibles/it_diodati.json": {
    "sha256": "bbd840348d03320528cccbed6db75bc42ee4b3bf57e10eff0351a411d727ff03",

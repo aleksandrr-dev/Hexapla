@@ -92,7 +92,7 @@ Release signing: put a `keystore.properties` next to `settings.gradle.kts` (see 
 | Kitâb-ı Mukaddes — Kieffer, 1827 (OsmKelam transcription) | Turkish | Full + 15 Apocrypha (Ali Bey, 1665) |
 | Þorláksbiblía, 1644 — transcribed for Hexapla from the Landsbókasafn scans | Icelandic | NT |
 | พระคัมภีร์ภาษาไทยฉบับคิงเจมส์ — Thai King James Version, 2026 (Philip Pope, by permission) | Thai | Full |
-| Библія — Цариградска, 1871 (Tsarigrad Bible, our own transcription of the print) | Bulgarian (historical orthography) | NT; the OT is being transcribed |
+| Библія — Цариградска, 1871 (Tsarigrad Bible, our own transcription of the print) | Bulgarian (historical orthography) | Full |
 | کتاب مقدس — Glen OT 1856 + Martyn NT 1876 | Persian | Full |
 | Новы Запавет і Псальмы — Дзекуць-Малей/Луцкевіч, 1931 | Belarusian | NT + Psalms |
 

@@ -100,9 +100,10 @@ object BibleRepo {
         // own text file by tools/build_th_kjv.py; exact KJV grid, no versemap.
         Translation("tkjv", "bibles/th_kjv.json", "พระคัมภีร์ภาษาไทยฉบับคิงเจมส์ — Thai King James Version, 2026 (TH)", Locale.forLanguageTag("th")),
         // Bulgarian, the Tsarigrad (Constantinople) Bible of 1871: our own
-        // transcription from the scan of the print, public domain by age. New
-        // Testament first; the Old Testament is being read. Built by
-        // tools/build_bg_tsarigrad.py; two versemap seams (2 Cor 13, 3 John).
+        // transcription from the scan of the print, public domain by age. Built
+        // by tools/build_bg_tsarigrad.py (New Testament) and
+        // tools/build_bg_tsarigrad_ot.py (Old Testament); the print's own verse
+        // borders are in the versemap.
         Translation("tsa", "bibles/bg_tsarigrad.json", "Библія — Цариградска, 1871 (BG)", Locale.forLanguageTag("bg"))
     )
 

@@ -299,8 +299,17 @@ EXTRA = {
     },
     # Bulgarian 1871 (Tsarigrad), read from the print 2026-12-30: 2 Cor 13 has 13
     # verses (12 = KJV 12+13, 13 = the grace, KJV 14), 3 John 14+15 = KJV 14.
-    # Every other chapter stands on the KJV numbers (Rev 12/13 too).
+    # Every other NT chapter stands on the KJV numbers (Rev 12/13 too). Old
+    # Testament, read 2026-12-31: seven chapters with their own numbers, each
+    # border compared with the KJV sentence by sentence.
     ("tsa",): {
+        8: [(21, 14, 14, 21, 14, 15), (21, 15, 15, 21, 16, 16),
+            (23, 29, 29, 24, 1, 1), (24, 1, 20, 24, 2, 21),
+            (24, 21, 21, 24, 22, 22), (24, 22, 22, 24, 22, 23)],
+        9: [(12, 31, 31, 12, 31, 32),
+            (13, 20, 20, 13, 20, 21), (13, 21, 21, 13, 22, 22)],
+        10: [(22, 43, 43, 22, 43, 44), (22, 44, 53, 22, 45, 54)],
+        31: [(1, 17, 17, 2, 1, 1), (2, 1, 10, 2, 2, 11)],
         46: [(13, 12, 13, 13, 12, 12), (13, 14, 14, 13, 13, 13)],
         63: [(1, 14, 14, 1, 14, 15)],
     },

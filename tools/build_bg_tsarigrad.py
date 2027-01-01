@@ -2,8 +2,8 @@
 """Bulgarian Bible, Tsarigrad (Constantinople) 1871 -> app asset (New Testament).
 
 Public domain by age. Our own transcription, read from the scan of the 1871
-print (no digital text was copied). The Old Testament is being read; its slots
-stay empty until then, as in sa_nt / hy_west1853.
+print (no digital text was copied). The Old Testament slots are kept as they
+stand in the asset; tools/build_bg_tsarigrad_ot.py fills them.
 
 Source: Hexapla-releases/_work/_scratch/bg1871, two result files, book ->
 chapters -> verses. The print's order (James to Jude before Romans) becomes the
@@ -42,6 +42,8 @@ NT = [
 ]
 # Italics that begin inside the next word in the source (mark-up only).
 MARKUP = {("Luke", 11, 37): ("<i>си Фа</i>рисей", "<i>си</i> Фарисей")}
+# Worn letters filled after the word was looked at again in the print.
+WORN = {("2 Corinthians", 1, 23): ("съмь", "сьмь"), ("2 Corinthians", 2, 5): ("оскьрбилъ", "оскърбилъ")}
 
 
 def markup(v):
@@ -64,12 +66,18 @@ def main():
     kjv = json.load(open(BIBLES / "en_kjv.json", encoding="utf-8"))
     assert len(slots) == 83
     out = [{"name": b["name"], "chapters": []} for b in slots]
+    if OUT.exists():
+        out[:39] = json.load(open(OUT, encoding="utf-8"))[:39]
     n = italics = 0
     for i, (key, name) in enumerate(NT):
         chapters = []
         for c, verses in enumerate(src[key], 1):
             row = []
             for v, t in enumerate(verses, 1):
+                if (key, c, v) in WORN:
+                    a, b = WORN[(key, c, v)]
+                    assert t.count(a) == 1, (key, c, v)
+                    t = t.replace(a, b)
                 raw = t
                 if (key, c, v) in MARKUP:
                     a, b = MARKUP[(key, c, v)]
@@ -88,7 +96,7 @@ def main():
                 print(f"verse count differs from KJV: {name} {c}: {len(row)} / {k}")
         assert len(chapters) == len(kjv[39 + i]["chapters"]), key
         out[39 + i] = {"name": name, "chapters": chapters}
-    nc = sum(len(b["chapters"]) for b in out)
+    nc = sum(len(b["chapters"]) for b in out[39:])
     assert (nc, n) == (260, 7957), (nc, n)
     data = json.dumps(out, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     if "--verify-only" in sys.argv:

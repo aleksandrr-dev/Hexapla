@@ -1,6 +1,6 @@
 {
  "_comment": "SHA-256 baseline for scripture and scripture-adjacent assets. Verify with tools/check_asset_integrity.py. A diff you did not intend is damage, not drift — investigate before running --update.",
- "_note": "Luther 1545 apocrypha (TextGrid s71f.0, 36 rows corrected from the print) and its verse pairs",
+ "_note": "bg_tsarigrad: Old Testament of the Tsarigrad Bible 1871 added, 2026-12-31",
  "_files": 50,
  "files": {
   "bibles/ar_vandyck.json": {
@@ -12,8 +12,8 @@
    "bytes": 1772854
   },
   "bibles/bg_tsarigrad.json": {
-   "sha256": "498d6b84b8a286b1271f1d384a3450a02fea51163ed1c05292c5c41c46a3b7ed",
-   "bytes": 1568955
+   "sha256": "fac4def5625133607eae0d0819bc99a14c3078fd19015831eb5dbdc96ceb0902",
+   "bytes": 6770973
   },
   "bibles/cs_kralicka.json": {
    "sha256": "aa15011fcd90bd4f0dab8f79940c60d395f3ee8026dc85d94a2548e54f845a70",
@@ -172,8 +172,8 @@
    "bytes": 3294360
   },
   "versemap.json": {
-   "sha256": "bc3e70576b2de929b08f6ff7d2dcf84f10bd0da26c06c11e898f509536b34d02",
-   "bytes": 311060
+   "sha256": "b35c4718f08e039b948fc3ff6a86a4e0d3213b73bd35efb372deb668ea1a8304",
+   "bytes": 311334
   },
   "red_letters.json": {
    "sha256": "80574581fff03aa736a23a2ba66c3bd7b82844494701bc1bb0e12ce461d05660",
